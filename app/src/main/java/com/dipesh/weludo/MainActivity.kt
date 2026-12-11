@@ -327,13 +327,42 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val uri = data?.data
         if (p in 0..3 && resultCode == RESULT_OK && uri != null) {
             Thread {
-                val ok = Avatars.save(this, p, uri)
+                val bmp = Avatars.decode(this, uri)
                 runOnUiThread {
-                    avatarViews[p]?.invalidate()
-                    if (!ok) Toast.makeText(this, "Couldn't use that photo", Toast.LENGTH_SHORT).show()
+                    if (bmp == null) Toast.makeText(this, "Couldn't open that photo", Toast.LENGTH_SHORT).show()
+                    else showCrop(p, bmp)
                 }
             }.start()
         }
+    }
+
+    private var cropping = false
+
+    private fun showCrop(p: Int, bmp: android.graphics.Bitmap) {
+        cropping = true
+        val root = FrameLayout(this)
+        val crop = CropView(this, bmp)
+        root.addView(crop, FrameLayout.LayoutParams(-1, -1))
+        root.addView(label("Move and zoom to fit ${PNAMES[p]}'s photo in the circle", 15f).apply {
+            setPadding(dp(16), dp(20), dp(16), dp(8)); setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+        }, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(8), dp(12), dp(20)) }
+        fun lpw(w: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w).apply { leftMargin = dp(5); rightMargin = dp(5) }
+        bar.addView(button("✕ Cancel", 0xFF4A4790.toInt(), 15f) { cropping = false; showMenu() }, lpw(1.3f))
+        bar.addView(button("－", 0xFF4A4790.toInt(), 18f) { crop.zoomBy(1f / 1.2f) }, lpw(0.7f))
+        bar.addView(button("＋", 0xFF4A4790.toInt(), 18f) { crop.zoomBy(1.2f) }, lpw(0.7f))
+        val use = button("✓ Use photo", 0xFF2E7D32.toInt(), 15f) {
+            val ok = Avatars.save(this, p, crop.result())
+            cropping = false
+            if (!ok) Toast.makeText(this, "Couldn't save that photo", Toast.LENGTH_SHORT).show()
+            showMenu()
+        }
+        bar.addView(use, lpw(1.5f))
+        root.addView(bar, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        root.setBackgroundColor(0xFF120B3A.toInt())
+        setContentView(root)
+        immersive()
+        crop.requestFocus()
     }
 
     // ---------- in-game updates ----------
@@ -522,7 +551,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     // ---------- lifecycle ----------
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (board != null) onPauseRequested() else super.onBackPressed()
+        if (cropping) { cropping = false; showMenu() } else if (board != null) onPauseRequested() else super.onBackPressed()
     }
 
     override fun onResume() {

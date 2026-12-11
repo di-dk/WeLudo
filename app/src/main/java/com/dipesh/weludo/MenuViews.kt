@@ -39,30 +39,33 @@ object Avatars {
         return cache[p]
     }
 
-    /** Crops the picked image to a centred circle (256px) and saves it. */
-    fun save(ctx: Context, p: Int, uri: Uri): Boolean {
-        return try {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-            var sample = 1
-            while (min(opts.outWidth, opts.outHeight) / (sample * 2) >= 256) sample *= 2
-            val src = ctx.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            } ?: return false
-            val side = min(src.width, src.height)
-            val sq = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
-            val scaled = Bitmap.createScaledBitmap(sq, 256, 256, true)
-            val out = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-            val c = Canvas(out)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
-            c.drawCircle(128f, 128f, 128f, paint)
-            file(ctx, p).outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            cache[p] = out; loaded[p] = true
-            true
-        } catch (e: Exception) {
-            false
+    /** Loads the picked image, downsampled to at most ~1600px, upright. */
+    fun decode(ctx: Context, uri: Uri): Bitmap? = try {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        var sample = 1
+        while (max(opts.outWidth, opts.outHeight) / (sample * 2) >= 1600) sample *= 2
+        val bmp = ctx.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         }
-    }
+        val rot = if (android.os.Build.VERSION.SDK_INT < 24) 0f else try {
+            ctx.contentResolver.openInputStream(uri)?.use {
+                when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                    6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
+                }
+            } ?: 0f
+        } catch (_: Exception) { 0f }
+        if (bmp != null && rot != 0f) {
+            val m = android.graphics.Matrix().apply { postRotate(rot) }
+            Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        } else bmp
+    } catch (e: Exception) { null }
+
+    fun save(ctx: Context, p: Int, round: Bitmap): Boolean = try {
+        file(ctx, p).outputStream().use { round.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        cache[p] = round; loaded[p] = true
+        true
+    } catch (e: Exception) { false }
 
     fun clear(ctx: Context, p: Int) {
         file(ctx, p).delete(); cache[p] = null; loaded[p] = true
@@ -163,5 +166,102 @@ class AvatarView(ctx: Context, private val p: Int) : View(ctx) {
             emoji.textSize = r * 1.0f
             c.drawText(if (bot) "🤖" else "🙂", cx, cy + r * 0.36f, emoji)
         }
+    }
+}
+
+/** Drag / pinch (or D-pad) to position a photo inside the avatar circle. */
+@SuppressLint("ViewConstructor")
+class CropView(ctx: Context, private val src: Bitmap) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3000000.toInt() }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE }
+    private val hole = android.graphics.Path()
+    private var scale = 1f
+    private var tx = 0f
+    private var ty = 0f
+    private var minScale = 1f
+    private var cr = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dragging = false
+
+    private val scaler = android.view.ScaleGestureDetector(ctx, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: android.view.ScaleGestureDetector): Boolean { zoomBy(d.scaleFactor, d.focusX, d.focusY); return true }
+    })
+
+    init { isFocusable = true; isFocusableInTouchMode = true }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        cr = min(w, h) * 0.38f
+        minScale = (2 * cr) / min(src.width, src.height)
+        scale = minScale
+        tx = w / 2f - src.width * scale / 2; ty = h / 2f - src.height * scale / 2
+        hole.reset()
+        hole.addRect(0f, 0f, w.toFloat(), h.toFloat(), android.graphics.Path.Direction.CW)
+        hole.addCircle(w / 2f, h / 2f, cr, android.graphics.Path.Direction.CCW)
+        ring.strokeWidth = max(3f, cr * 0.02f)
+    }
+
+    private fun clampPan() {
+        val cx = width / 2f; val cy = height / 2f
+        tx = tx.coerceIn(cx + cr - src.width * scale, cx - cr)
+        ty = ty.coerceIn(cy + cr - src.height * scale, cy - cr)
+    }
+
+    fun zoomBy(f: Float, fx: Float = width / 2f, fy: Float = height / 2f) {
+        val ns = (scale * f).coerceIn(minScale, minScale * 6f)
+        val k = ns / scale
+        tx = fx - (fx - tx) * k; ty = fy - (fy - ty) * k
+        scale = ns; clampPan(); invalidate()
+    }
+
+    fun pan(dx: Float, dy: Float) { tx += dx; ty += dy; clampPan(); invalidate() }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        scaler.onTouchEvent(e)
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { lastX = e.x; lastY = e.y; dragging = true }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> dragging = false
+            android.view.MotionEvent.ACTION_MOVE -> if (dragging && e.pointerCount == 1 && !scaler.isInProgress) {
+                pan(e.x - lastX, e.y - lastY); lastX = e.x; lastY = e.y
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> dragging = false
+        }
+        return true
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val step = cr * 0.08f
+        when (keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> pan(step, 0f)
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> pan(-step, 0f)
+            android.view.KeyEvent.KEYCODE_DPAD_UP -> pan(0f, step)
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> pan(0f, -step)
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return true
+    }
+
+    override fun onDraw(c: Canvas) {
+        c.drawColor(0xFF120B3A.toInt())
+        c.drawBitmap(src, null, RectF(tx, ty, tx + src.width * scale, ty + src.height * scale), paint)
+        c.drawPath(hole, dim)
+        c.drawCircle(width / 2f, height / 2f, cr, ring)
+    }
+
+    /** The circle's contents as a 256px round avatar. */
+    fun result(): Bitmap {
+        val out = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val k = 256f / (2 * cr)
+        val left = (tx - (width / 2f - cr)) * k
+        val top = (ty - (height / 2f - cr)) * k
+        val shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val m = android.graphics.Matrix()
+        m.setScale(scale * k, scale * k); m.postTranslate(left, top)
+        shader.setLocalMatrix(m)
+        c.drawCircle(128f, 128f, 128f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader })
+        return out
     }
 }
