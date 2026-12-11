@@ -59,33 +59,6 @@ interface GameHost {
     fun onRoll(face: Int)
 }
 
-/** Tiny 3x3 matrix helpers for the 3D dice. */
-private object M3 {
-    fun mul(a: FloatArray, b: FloatArray): FloatArray {
-        val r = FloatArray(9)
-        for (i in 0..2) for (j in 0..2) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]
-        return r
-    }
-    fun ap(m: FloatArray, x: Float, y: Float, z: Float, out: FloatArray) {
-        out[0] = m[0] * x + m[1] * y + m[2] * z
-        out[1] = m[3] * x + m[4] * y + m[5] * z
-        out[2] = m[6] * x + m[7] * y + m[8] * z
-    }
-    fun rx(a: Double): FloatArray { val c = cos(a).toFloat(); val s = sin(a).toFloat(); return floatArrayOf(1f, 0f, 0f, 0f, c, -s, 0f, s, c) }
-    fun ry(a: Double): FloatArray { val c = cos(a).toFloat(); val s = sin(a).toFloat(); return floatArrayOf(c, 0f, s, 0f, 1f, 0f, -s, 0f, c) }
-    fun rz(a: Double): FloatArray { val c = cos(a).toFloat(); val s = sin(a).toFloat(); return floatArrayOf(c, -s, 0f, s, c, 0f, 0f, 0f, 1f) }
-    fun axis(ax: FloatArray, a: Double): FloatArray {
-        val c = cos(a).toFloat(); val s = sin(a).toFloat(); val t = 1 - c
-        val x = ax[0]; val y = ax[1]; val z = ax[2]
-        return floatArrayOf(
-            t * x * x + c, t * x * y - s * z, t * x * z + s * y,
-            t * x * y + s * z, t * y * y + c, t * y * z - s * x,
-            t * x * z - s * y, t * y * z + s * x, t * z * z + c
-        )
-    }
-    fun rad(d: Double) = d * PI / 180.0
-}
-
 @SuppressLint("ViewConstructor")
 class BoardView(
     ctx: Context,
@@ -94,7 +67,8 @@ class BoardView(
     private val sound: Sound,
     private val speed: Float,
     private val autoMove: Boolean,
-    private val instantRoll: Boolean
+    private val instantRoll: Boolean,
+    private val lowFx: Boolean = false
 ) : View(ctx) {
 
     enum class Phase { ROLL, ROLLING, CHOOSE, MOVING, BUSY, OVER }
@@ -146,7 +120,7 @@ class BoardView(
     private var pickSel = 5
 
     // ---------- 3D dice state ----------
-    private var diceRot = M3.mul(tilt(), M3.ry(0.0))
+    private var diceRot = M3.mul(M3.tilt(), M3.ry(0.0))
     private var diceFinal = diceRot
     private var spinAxis = floatArrayOf(1f, 0f, 0f)
     private var spinTotal = 0.0
@@ -156,15 +130,6 @@ class BoardView(
     private var showFace = 0
     private var showStart = 0L
 
-    private fun tilt() = M3.mul(M3.rx(M3.rad(13.0)), M3.ry(M3.rad(-15.0)))
-    private fun align(face: Int): FloatArray = when (face) {
-        6 -> M3.ry(PI)
-        3 -> M3.ry(-PI / 2)
-        4 -> M3.ry(PI / 2)
-        2 -> M3.rx(PI / 2)
-        5 -> M3.rx(-PI / 2)
-        else -> M3.rz(0.0)
-    }
 
     // ---------- animation objects ----------
     private class Hop(val p: Int, val t: Int, val pts: List<PointF>, val start: Long, val stepMs: Long, val rocket: Boolean) { var landed = 0 }
@@ -186,6 +151,17 @@ class BoardView(
     private class Popup(val x: Float, val y: Float, val start: Long, val text: String, val color: Int)
     private val popups = ArrayList<Popup>()
 
+    private class Flash(val color: Int, val start: Long, val dur: Long, val maxA: Int)
+    private val flashes = ArrayList<Flash>()
+    private class Rays(val x: Float, val y: Float, val color: Int, val start: Long, val dur: Long, val radius: Float)
+    private val rays = ArrayList<Rays>()
+    private class Proj(val from: PointF, val to: PointF, val start: Long, val dur: Long, val color: Int)
+    private val projs = ArrayList<Proj>()
+    private class IconFly(val icon: String, val from: PointF, val to: PointF, val start: Long, val dur: Long, val grow: Boolean)
+    private val icons = ArrayList<IconFly>()
+
+    private fun fx(n: Int) = if (lowFx) max(1, n / 2) else n
+
     private var shakeStart = 0L
     private var shakeAmp = 0f
     private var lastFrame = 0L
@@ -202,7 +178,6 @@ class BoardView(
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
     private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val pawnSprites = arrayOfNulls<Bitmap>(4)
     private val mtx = Matrix()
     private val v3 = FloatArray(3)
 
@@ -248,7 +223,6 @@ class BoardView(
         bgShader = RadialGradient(W / 2, H * 0.45f, max(W, H) * 0.8f,
             intArrayOf(0xFF7C6BFF.toInt(), 0xFF4B3FD6.toInt(), 0xFF24127A.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         buildCache()
-        buildPawnSprites()
     }
 
     // ---------- geometry ----------
@@ -274,6 +248,7 @@ class BoardView(
     // ---------- turn flow ----------
     fun start() {
         if (game.over) return
+        sound.play("start")
         if (game.powerMode && game.tiles.isEmpty() && game.pos.all { r -> r.all { it == -1 } }) {
             repeat(4) { game.spawnTile(rng) }
         }
@@ -328,7 +303,7 @@ class BoardView(
         picking = false
         val d = forced ?: (rng.nextInt(6) + 1)
         val ms = if (instantRoll) 180L else 950L
-        diceFinal = M3.mul(tilt(), align(d))
+        diceFinal = M3.mul(M3.tilt(), M3.align(d))
         val ax = floatArrayOf(vis.nextFloat() - 0.5f, vis.nextFloat() - 0.5f, vis.nextFloat() - 0.5f)
         val len = sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]).coerceAtLeast(0.01f)
         spinAxis = floatArrayOf(ax[0] / len, ax[1] / len, ax[2] / len)
@@ -431,70 +406,102 @@ class BoardView(
             wait = 800
         }
 
+        if (res.tile >= 0) { iconPop(Pw.ICON[res.tile], landPt); sound.play("collect", 1f, 0.7f) }
         when (res.tile) {
             Pw.ROCKET -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until Board.FINISH) {
                 val cur = game.pos[p][t]
                 sound.play("rocket")
                 message("🚀 Rocket! +${res.rocketSteps}", PCOLORS[p])
+                rings += Ring(landPt.x, landPt.y, now(), 450, 0xFFFFAB40.toInt(), cs * 2f)
+                flash(0xFFFF9800.toInt(), 250, 60)
+                explosion(landPt, 0.5f)
                 acc.hit = acc.hit || res.captured.isNotEmpty()
                 val pts = ArrayList<PointF>()
                 pts += posOf(p, cur, t)
                 for (r in cur + 1..cur + res.rocketSteps) pts += posOf(p, r, t)
-                val delay = if (res.captured.isNotEmpty()) 650L else 250L
+                val delay = if (res.captured.isNotEmpty()) 650L else 350L
                 after(delay) {
                     phase = Phase.MOVING
                     hop = Hop(p, t, pts, now(), spd(75), true)
-                    after(75L * (pts.size - 1) + 60) { finishMove(p, t, res.rocketSteps, acc) }
+                    after(75L * (pts.size - 1) + 60) {
+                        val end = pts.last(); rings += Ring(end.x, end.y, now(), 400, Color.WHITE, cs * 1.5f); puff(end, 8)
+                        finishMove(p, t, res.rocketSteps, acc)
+                    }
                 }
                 return
             }
             Pw.SHIELD -> {
                 sound.play("shield"); message("🛡️ Shield for 3 turns", 0xFF4DD0E1.toInt())
+                sunRays(landPt, 0xFF4DD0E1.toInt(), 900, cs * 2.4f)
                 rings += Ring(landPt.x, landPt.y - cs * 0.3f, now(), 600, 0xFF4DD0E1.toInt(), cs * 1.6f)
-                sparkle(landPt, 0xFF80DEEA.toInt(), 14); wait = max(wait, 650)
+                rings += Ring(landPt.x, landPt.y - cs * 0.3f, now() + 200, 600, Color.WHITE, cs * 2.2f)
+                flash(0xFF00E5FF.toInt(), 300, 50)
+                sparkle(landPt, 0xFF80DEEA.toInt(), 22); wait = max(wait, 800)
             }
             Pw.MAGIC -> {
                 sound.play("power"); message("🎲 Magic Dice saved", 0xFFFFD54F.toInt())
-                sparkle(landPt, 0xFFFFD54F.toInt(), 18); wait = max(wait, 650)
+                sunRays(landPt, 0xFFFFD54F.toInt(), 1000, cs * 2.8f)
+                sparkle(landPt, 0xFFFFD54F.toInt(), 26)
+                iconFly("🎲", landPt, PointF(magicR[p].centerX(), magicR[p].centerY()), 300)
+                flash(0xFFFFD54F.toInt(), 300, 45)
+                wait = max(wait, 1000)
             }
             Pw.FIRE -> {
                 sound.play("fire")
-                if (res.blasted.isEmpty()) { message("🔥 Fire missed", 0xFFFF7043.toInt()); flames(landPt, 18) }
+                flames(landPt, 24)
+                rings += Ring(landPt.x, landPt.y, now(), 500, 0xFFFF5722.toInt(), cs * 1.8f)
+                if (res.blasted.isEmpty()) message("🔥 Fire missed", 0xFFFF7043.toInt())
                 else {
                     for (v in res.blasted) {
-                        val vp = posOf(v[0], v[2], v[1]); flames(vp, 40); flyHome(v[0], v[1], vp, 250)
-                        popups += Popup(vp.x, vp.y - cs, now(), "🔥", 0xFFFF7043.toInt())
+                        val vp = posOf(v[0], v[2], v[1])
+                        projs += Proj(landPt, vp, now(), 450, 0xFFFF5722.toInt())
+                        sound.play("whoosh")
+                        flyHome(v[0], v[1], vp, 500)
+                        after(450) {
+                            flames(vp, 45); explosion(vp, 0.6f); sound.play("boom", 1.3f, 0.6f); shake(cs * 0.15f)
+                            popups += Popup(vp.x, vp.y - cs, now(), "🔥 +1", 0xFFFF7043.toInt())
+                        }
                     }
                     message("🔥 ${PNAMES[p]} burned ${PNAMES[res.blasted[0][0]]}!", 0xFFFF7043.toInt())
-                    shake(cs * 0.12f)
                 }
-                wait = max(wait, 1000)
+                wait = max(wait, 1200)
             }
             Pw.TNT -> {
-                sound.play("boom"); shake(cs * 0.4f)
-                explosion(landPt, 1.6f)
-                for (v in res.blasted) flyHome(v[0], v[1], posOf(v[0], v[2], v[1]), 120)
-                message(if (res.blasted.isEmpty()) "🧨 TNT! Nobody hit" else "🧨 TNT blasted ${res.blasted.size}!", 0xFFFF7043.toInt())
-                if (res.blasted.isNotEmpty()) popups += Popup(landPt.x, landPt.y - cs, now(), "💥 +${res.blasted.size}", PCOLORS[p])
-                wait = max(wait, 1100)
+                sound.play("fuse")
+                message("🧨 TNT!", 0xFFFF7043.toInt())
+                repeat(fx(12)) { sparkle(landPt, 0xFFFFEB3B.toInt(), 1) }
+                for (v in res.blasted) flyHome(v[0], v[1], posOf(v[0], v[2], v[1]), 450)
+                after(400) {
+                    sound.play("boom"); shake(cs * 0.45f); flash(Color.WHITE, 350, 170)
+                    explosion(landPt, 1.8f)
+                    rings += Ring(landPt.x, landPt.y, now(), 700, Color.WHITE, cs * 5f)
+                    if (res.blasted.isNotEmpty()) {
+                        message("🧨 TNT blasted ${res.blasted.size}!", 0xFFFF7043.toInt())
+                        popups += Popup(landPt.x, landPt.y - cs, now(), "💥 +${res.blasted.size}", PCOLORS[p])
+                    }
+                }
+                wait = max(wait, 1500)
             }
             Pw.MINE -> {
                 sound.play("boom")
                 if (res.selfHit) {
-                    shake(cs * 0.35f); explosion(landPt, 1.2f)
+                    shake(cs * 0.4f); explosion(landPt, 1.3f); flash(0xFFFF1744.toInt(), 400, 120)
                     flyHome(p, t, landPt, 100)
                     message("💣 Landmine! Back home", 0xFFFF5252.toInt())
                 } else {
                     shake(cs * 0.15f); explosion(landPt, 0.7f)
+                    rings += Ring(landPt.x, landPt.y, now(), 600, 0xFF4DD0E1.toInt(), cs * 2f)
                     message("🛡️ Shield blocked the mine", 0xFF4DD0E1.toInt())
                 }
-                wait = max(wait, 1000)
+                wait = max(wait, 1100)
             }
             Pw.ICE -> {
                 sound.play("freeze")
-                shards(landPt, 26)
+                shards(landPt, 30); snow(landPt, 40)
+                flash(0xFF81D4FA.toInt(), 500, 90)
+                rings += Ring(landPt.x, landPt.y, now() + 120, 700, Color.WHITE, cs * 2.6f)
                 message(if (res.frozen) "🧊 Frozen for a turn" else "🛡️ Shield blocked the ice", 0xFF81D4FA.toInt())
-                wait = max(wait, 800)
+                wait = max(wait, 1000)
             }
         }
 
@@ -552,11 +559,76 @@ class BoardView(
     }
 
     // ---------- effects ----------
+    private fun flash(color: Int, dur: Long, a: Int) { flashes += Flash(color, now(), dur, if (lowFx) a / 2 else a) }
+    private fun sunRays(at: PointF, color: Int, dur: Long, radius: Float) { rays += Rays(at.x, at.y, color, now(), dur, radius) }
+    private fun iconPop(icon: String, at: PointF) { icons += IconFly(icon, at, PointF(at.x, at.y - cs * 1.6f), now(), 900, true) }
+    private fun iconFly(icon: String, from: PointF, to: PointF, delay: Long) { icons += IconFly(icon, from, to, now() + delay, 700, false) }
+
+    private fun snow(at: PointF, n: Int) {
+        repeat(fx(n)) {
+            val life = 1.2f + vis.nextFloat() * 0.8f
+            parts += Particle(at.x + (vis.nextFloat() - 0.5f) * cs * 5f, at.y - cs * (1f + vis.nextFloat() * 3f), (vis.nextFloat() - 0.5f) * cs,
+                cs * (0.8f + vis.nextFloat()), Color.WHITE, 0f, 0f, life, life, cs * (0.06f + vis.nextFloat() * 0.07f), PK.SMOKE)
+        }
+    }
+
+    private fun drawFx(c: Canvas, n: Long) {
+        rays.removeAll { n > it.start + it.dur }
+        for (r in rays) {
+            val f = (n - r.start).toFloat() / r.dur
+            val a = (if (f < 0.2f) f / 0.2f else 1f - (f - 0.2f) / 0.8f).coerceIn(0f, 1f)
+            fill.color = withAlpha(r.color, (110 * a).toInt())
+            c.save(); c.rotate(f * 90f, r.x, r.y)
+            val rr = r.radius * (0.6f + 0.4f * f)
+            for (i in 0 until 12) {
+                c.rotate(30f, r.x, r.y)
+                val path = Path().apply { moveTo(r.x, r.y); lineTo(r.x - rr * 0.12f, r.y - rr); lineTo(r.x + rr * 0.12f, r.y - rr); close() }
+                c.drawPath(path, fill)
+            }
+            c.restore()
+            fill.shader = RadialGradient(r.x, r.y, rr * 0.5f, withAlpha(Color.WHITE, (200 * a).toInt()), withAlpha(r.color, 0), Shader.TileMode.CLAMP)
+            c.drawCircle(r.x, r.y, rr * 0.5f, fill); fill.shader = null
+        }
+        projs.removeAll { n > it.start + it.dur }
+        for (pj in projs) {
+            if (n < pj.start) continue
+            val f = (n - pj.start).toFloat() / pj.dur
+            val x = pj.from.x + (pj.to.x - pj.from.x) * f
+            val y = pj.from.y + (pj.to.y - pj.from.y) * f - sin(f * PI).toFloat() * cs * 1.5f
+            parts += Particle(x, y, (vis.nextFloat() - 0.5f) * cs, (vis.nextFloat() - 0.5f) * cs, pj.color, 0f, 0f, 0.4f, 0.4f, cs * 0.3f, PK.FLAME)
+            fill.shader = RadialGradient(x, y, cs * 0.55f, intArrayOf(Color.WHITE, 0xFFFFEB3B.toInt(), withAlpha(pj.color, 0)), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(x, y, cs * 0.55f, fill); fill.shader = null
+        }
+        icons.removeAll { n > it.start + it.dur }
+        for (ic in icons) {
+            if (n < ic.start) continue
+            val f = (n - ic.start).toFloat() / ic.dur
+            val e = 1 - (1 - f) * (1 - f)
+            val x = ic.from.x + (ic.to.x - ic.from.x) * e
+            val y = ic.from.y + (ic.to.y - ic.from.y) * e - (if (ic.grow) 0f else sin(f * PI).toFloat() * cs * 2f)
+            val sc = if (ic.grow) 1f + 1.4f * e else 1.6f - 0.6f * f
+            val a = if (ic.grow) (1f - f) else 1f
+            emoji.textSize = cs * 0.7f * sc
+            emoji.alpha = (255 * a).toInt()
+            c.drawText(ic.icon, x, y + emoji.textSize * 0.35f, emoji)
+            emoji.alpha = 255
+        }
+    }
+
+    private fun drawFlashes(c: Canvas, n: Long) {
+        flashes.removeAll { n > it.start + it.dur }
+        for (fl in flashes) {
+            val f = (n - fl.start).toFloat() / fl.dur
+            fill.color = withAlpha(fl.color, (fl.maxA * (1 - f)).toInt())
+            c.drawRect(0f, 0f, vw, vh, fill)
+        }
+    }
+
     private fun message(s: String, color: Int) { msg = s; msgColor = color; msgStart = now() }
     private fun shake(a: Float) { shakeStart = now(); shakeAmp = max(shakeAmp, a) }
 
     private fun burst(at: PointF, color: Int, n: Int) {
-        repeat(n) {
+        repeat(fx(n)) {
             val a = vis.nextFloat() * 2 * PI.toFloat()
             val v = cs * (3f + vis.nextFloat() * 7f)
             val life = 0.7f + vis.nextFloat() * 0.5f
@@ -566,7 +638,7 @@ class BoardView(
     }
 
     private fun sparkle(at: PointF, color: Int, n: Int) {
-        repeat(n) {
+        repeat(fx(n)) {
             val a = vis.nextFloat() * 2 * PI.toFloat()
             val v = cs * (1.5f + vis.nextFloat() * 3f)
             val life = 0.5f + vis.nextFloat() * 0.4f
@@ -575,7 +647,7 @@ class BoardView(
     }
 
     private fun puff(at: PointF, n: Int) {
-        repeat(n) {
+        repeat(fx(n)) {
             val life = 0.4f + vis.nextFloat() * 0.3f
             parts += Particle(at.x + (vis.nextFloat() - 0.5f) * cs * 0.6f, at.y + cs * 0.25f, (vis.nextFloat() - 0.5f) * cs * 2f, -cs * 0.6f,
                 0xFFFFFFFF.toInt(), 0f, 0f, life, life, cs * 0.12f, PK.SMOKE)
@@ -583,7 +655,7 @@ class BoardView(
     }
 
     private fun flames(at: PointF, n: Int) {
-        repeat(n) {
+        repeat(fx(n)) {
             val life = 0.5f + vis.nextFloat() * 0.6f
             parts += Particle(at.x + (vis.nextFloat() - 0.5f) * cs * 0.9f, at.y + cs * 0.2f, (vis.nextFloat() - 0.5f) * cs * 1.5f,
                 -cs * (2f + vis.nextFloat() * 3f), 0xFFFFC107.toInt(), 0f, 0f, life, life, cs * (0.18f + vis.nextFloat() * 0.18f), PK.FLAME)
@@ -594,7 +666,7 @@ class BoardView(
         rings += Ring(at.x, at.y, now(), 450, 0xFFFFE082.toInt(), cs * 3f * power)
         rings += Ring(at.x, at.y, now() + 80, 600, 0xFFFF7043.toInt(), cs * 4f * power)
         flames(at, (30 * power).toInt())
-        repeat((14 * power).toInt()) {
+        repeat(fx((14 * power).toInt())) {
             val life = 0.8f + vis.nextFloat() * 0.7f
             parts += Particle(at.x + (vis.nextFloat() - 0.5f) * cs, at.y, (vis.nextFloat() - 0.5f) * cs * 3f, -cs * (0.5f + vis.nextFloat() * 1.5f),
                 0xFF555555.toInt(), 0f, 0f, life, life, cs * (0.2f + vis.nextFloat() * 0.2f), PK.SMOKE)
@@ -603,7 +675,7 @@ class BoardView(
     }
 
     private fun shards(at: PointF, n: Int) {
-        repeat(n) {
+        repeat(fx(n)) {
             val a = vis.nextFloat() * 2 * PI.toFloat()
             val v = cs * (2f + vis.nextFloat() * 5f)
             val life = 0.6f + vis.nextFloat() * 0.5f
@@ -614,7 +686,7 @@ class BoardView(
     }
 
     private fun confetti() {
-        repeat(160) {
+        repeat(fx(160)) {
             val c = PCOLORS[vis.nextInt(4)]
             val life = 2.6f + vis.nextFloat() * 1.2f
             parts += Particle(bx + vis.nextFloat() * bs, by - cs * (1f + vis.nextFloat() * 4f), (vis.nextFloat() - 0.5f) * cs * 4f,
@@ -846,8 +918,10 @@ class BoardView(
         drawParticles(c, dt)
         drawRings(c, n)
         drawPopups(c, n)
+        drawFx(c, n)
         drawCenterResult(c, n)
         c.restore()
+        drawFlashes(c, n)
 
         for (p in 0..3) drawBox(c, p, n, pulse)
         drawPause(c)
@@ -858,6 +932,7 @@ class BoardView(
     }
 
     private fun drawBgDecor(c: Canvas, n: Long) {
+        if (lowFx) return
         val t = n / 1000f
         fill.color = 0x0FFFFFFF
         for (i in 0 until 9) {
@@ -900,21 +975,12 @@ class BoardView(
         if (!game.powerMode) return
         for ((ti, ty) in game.tiles) {
             val pt = trackPt(ti)
-            val good = ty != Pw.MINE && ty != Pw.ICE
-            val base = when (ty) {
-                Pw.MINE -> 0xFFFFCDD2.toInt(); Pw.ICE -> 0xFFB3E5FC.toInt(); Pw.FIRE, Pw.TNT -> 0xFFFFE0B2.toInt()
-                Pw.SHIELD -> 0xFFB2EBF2.toInt(); Pw.MAGIC -> 0xFFFFF59D.toInt(); else -> 0xFFE1BEE7.toInt()
-            }
-            val h = cs * 0.44f
-            fill.shader = LinearGradient(0f, pt.y - h, 0f, pt.y + h, lighten(base, 0.3f), base, Shader.TileMode.CLAMP)
-            c.drawRoundRect(pt.x - h, pt.y - h, pt.x + h, pt.y + h, cs * 0.12f, cs * 0.12f, fill)
-            fill.shader = null
-            stroke.color = if (good) withAlpha(Color.WHITE, (120 + 120 * pulse).toInt()) else 0x66FF1744
-            stroke.strokeWidth = cs * 0.05f
-            c.drawRoundRect(pt.x - h, pt.y - h, pt.x + h, pt.y + h, cs * 0.12f, cs * 0.12f, stroke)
+            val bad = ty == Pw.MINE || ty == Pw.ICE
+            stroke.color = withAlpha(if (bad) 0xFFFF1744.toInt() else Color.WHITE, (60 + 120 * pulse).toInt())
+            stroke.strokeWidth = cs * 0.06f
+            c.drawCircle(pt.x, pt.y, cs * (0.5f + 0.08f * pulse), stroke)
             val bob = sin(n / 300.0 + ti).toFloat() * cs * 0.05f
-            emoji.textSize = cs * 0.58f
-            c.drawText(Pw.ICON[ty], pt.x, pt.y + cs * 0.2f + bob, emoji)
+            Art.drawTile(c, ty, pt.x, pt.y + bob, cs * 0.92f)
         }
     }
 
@@ -1008,7 +1074,8 @@ class BoardView(
                 lift = sin(f * PI).toFloat() * cs * (if (steps == 1) 1.3f else 0.6f)
                 if (h.rocket) {
                     lift = cs * 0.5f
-                    parts += Particle(x, y + r * 0.6f - lift, (vis.nextFloat() - 0.5f) * cs, cs * 1.5f, 0xFFFFC107.toInt(), 0f, 0f, 0.35f, 0.35f, cs * 0.18f, PK.FLAME)
+                    parts += Particle(x, y + r * 0.6f - lift, (vis.nextFloat() - 0.5f) * cs, cs * 1.5f, 0xFFFFC107.toInt(), 0f, 0f, 0.35f, 0.35f, cs * 0.22f, PK.FLAME)
+                    if (!lowFx) parts += Particle(x, y + r * 0.6f - lift, (vis.nextFloat() - 0.5f) * cs * 0.6f, cs * 0.3f, 0xFFBDBDBD.toInt(), 0f, 0f, 0.7f, 0.7f, cs * 0.15f, PK.SMOKE)
                 }
             }
             drawPawn(c, x, y + r * 0.6f, r * (if (lift > 0f) 1.08f else 1f), h.p, lift)
@@ -1050,152 +1117,13 @@ class BoardView(
         }
     }
 
-    /** Pawn silhouette radius at height y (0 = base, 1 = top), in units of pawn height. */
-    private fun pawnR(y: Float): Float {
-        var r = 0f
-        if (y in 0f..0.13f) { val e = min(y, 0.13f - y); r = max(r, 0.40f + min(0.02f, e * 0.6f) - (if (e < 0.03f) (0.03f - e) * 0.9f else 0f)) }
-        if (y in 0.11f..0.24f) { val t = (y - 0.11f) / 0.13f; r = max(r, 0.36f - 0.2f * t * t + 0.0f) }
-        if (y in 0.2f..0.64f) { val t = (y - 0.2f) / 0.44f; r = max(r, 0.12f + 0.16f * (1 - t) * (1 - t)) }
-        if (y in 0.6f..0.69f) { val t = (y - 0.645f) / 0.045f; r = max(r, 0.2f * sqrt(max(0f, 1 - t * t))) }
-        val hc = 0.835f; val hr = 0.165f
-        if (y in hc - hr..hc + hr) r = max(r, sqrt(max(0f, hr * hr - (y - hc) * (y - hc))))
-        return r
-    }
+    private fun drawPawn(c: Canvas, x: Float, ground: Float, r: Float, p: Int, lift: Float) =
+        Art.drawPawn(c, x, ground, r, p, lift, cs * 2.5f)
 
-    /** Pre-renders a lit, glossy 3D pawn for each colour (per-pixel shading of a lathe shape). */
-    private fun buildPawnSprites() {
-        val H = max(48, (cs * 2.2f).toInt())
-        val W = (H * 0.9f).toInt()
-        val lx = -0.45f; val ly = 0.62f; val lz = 0.64f
-        val hx = lx; val hy = ly; val hz = lz + 1f
-        val hl = sqrt(hx * hx + hy * hy + hz * hz)
-        for (p in 0..3) {
-            pawnSprites[p]?.recycle()
-            val px = IntArray(W * H)
-            val base = PCOLORS[p]
-            val br = Color.red(base) / 255f; val bg = Color.green(base) / 255f; val bb = Color.blue(base) / 255f
-            for (j in 0 until H) {
-                val y = 1f - (j + 0.5f) / H
-                val R = pawnR(y)
-                if (R <= 0f) continue
-                val e = 1f / H
-                val dR = (pawnR(min(1f, y + e)) - pawnR(max(0f, y - e))) / (2 * e)
-                for (i in 0 until W) {
-                    val x = ((i + 0.5f) - W / 2f) / H
-                    val edge = (R - abs(x)) * H
-                    if (edge <= -0.5f) continue
-                    val cov = (edge + 0.5f).coerceIn(0f, 1f)
-                    val xc = x.coerceIn(-R, R)
-                    val z = sqrt(max(0f, R * R - xc * xc))
-                    var nx = xc; var ny = R * dR; var nz = z
-                    val nl = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
-                    nx /= nl; ny /= nl; nz /= nl
-                    val diff = max(0f, nx * lx + ny * ly + nz * lz)
-                    val spec = max(0f, (nx * hx + ny * hy + nz * hz) / hl).pow(40f) * 0.9f
-                    val rim = (1f - nz).pow(3f) * 0.25f
-                    val ao = if (y < 0.05f) 0.75f + y * 5f else 1f
-                    val k = (0.38f + 0.75f * diff) * ao
-                    val rr = (br * k + spec + rim * 0.6f).coerceIn(0f, 1f)
-                    val gg = (bg * k + spec + rim * 0.6f).coerceIn(0f, 1f)
-                    val bl = (bb * k + spec + rim * 0.8f).coerceIn(0f, 1f)
-                    px[j * W + i] = Color.argb((cov * 255).toInt(), (rr * 255).toInt(), (gg * 255).toInt(), (bl * 255).toInt())
-                }
-            }
-            pawnSprites[p] = Bitmap.createBitmap(px, W, H, Bitmap.Config.ARGB_8888)
-        }
-    }
+    private fun drawDice3D(c: Canvas, cx: Float, cy: Float, h: Float, R: FloatArray, p: Int, jump: Float) =
+        Art.drawDice3D(c, cx, cy, h, R, p, jump)
 
-    /** A shaded 3D pawn standing on [ground]. */
-    private fun drawPawn(c: Canvas, x: Float, ground: Float, r: Float, p: Int, lift: Float) {
-        val sh = 1f - min(0.5f, lift / (cs * 2.5f))
-        fill.shader = null
-        fill.color = withAlpha(0xFF000000.toInt(), (100 * sh).toInt())
-        c.drawOval(x - r * 0.85f * sh, ground - r * 0.28f * sh, x + r * 0.85f * sh, ground + r * 0.28f * sh, fill)
-        val b = ground - lift
-        val spr = pawnSprites[p] ?: return
-        val h = r * 2.3f
-        val w = h * spr.width / spr.height
-        c.drawBitmap(spr, null, RectF(x - w / 2, b - h + r * 0.12f, x + w / 2, b + r * 0.12f), bmpPaint)
-    }
-
-    // ---------- 3D dice ----------
-    // value, normal(xyz), right(xyz), up(xyz)
-    private val faceDefs = arrayOf(
-        floatArrayOf(1f, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 1f, 0f),
-        floatArrayOf(6f, 0f, 0f, -1f, -1f, 0f, 0f, 0f, 1f, 0f),
-        floatArrayOf(3f, 1f, 0f, 0f, 0f, 0f, -1f, 0f, 1f, 0f),
-        floatArrayOf(4f, -1f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f),
-        floatArrayOf(2f, 0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, -1f),
-        floatArrayOf(5f, 0f, -1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
-    )
-    private val corners = arrayOf(floatArrayOf(-1f, 1f), floatArrayOf(1f, 1f), floatArrayOf(1f, -1f), floatArrayOf(-1f, -1f))
-    private val src = floatArrayOf(0f, 0f, 100f, 0f, 100f, 100f, 0f, 100f)
-    private val dst = FloatArray(8)
-
-    private fun drawDice3D(c: Canvas, cx: Float, cy: Float, h: Float, R: FloatArray, p: Int, jump: Float) {
-        val sh = 1f - min(0.6f, jump / (h * 3f))
-        fill.shader = null
-        fill.color = withAlpha(0xFF000000.toInt(), (80 * sh).toInt())
-        c.drawOval(cx - h * 1.2f * sh, cy + h * 1.05f, cx + h * 1.2f * sh, cy + h * 1.45f, fill)
-        val D = 4.5f
-        for (fd in faceDefs) {
-            M3.ap(R, fd[1], fd[2], fd[3], v3)
-            val nz = v3[2]
-            if (nz <= 0.03f) continue
-            val nx = v3[0]; val ny = v3[1]
-            for (i in 0..3) {
-                val a = corners[i][0]; val b = corners[i][1]
-                M3.ap(R, fd[1] + fd[4] * a + fd[7] * b, fd[2] + fd[5] * a + fd[8] * b, fd[3] + fd[6] * a + fd[9] * b, v3)
-                val persp = D / (D - v3[2])
-                dst[i * 2] = cx + v3[0] * h * persp
-                dst[i * 2 + 1] = cy - v3[1] * h * persp - jump
-            }
-            if (!mtx.setPolyToPoly(src, 0, dst, 0, 4)) continue
-            c.save()
-            c.concat(mtx)
-            drawFace(c, fd[0].toInt(), p)
-            val light = (nx * -0.35f + ny * 0.55f + nz * 0.76f).coerceIn(0f, 1f)
-            fill.shader = null
-            fill.color = withAlpha(0xFF1A1A40.toInt(), ((1f - light) * 150).toInt())
-            c.drawRect(0f, 0f, 100f, 100f, fill)
-            if (light > 0.85f) {
-                fill.color = withAlpha(Color.WHITE, ((light - 0.85f) * 300).toInt())
-                c.drawRect(0f, 0f, 100f, 100f, fill)
-            }
-            c.restore()
-        }
-    }
-
-    /** One dice face in a 100x100 local square. */
-    private fun drawFace(c: Canvas, face: Int, p: Int) {
-        fill.shader = null
-        fill.color = 0xFFDADCE8.toInt()
-        c.drawRect(0f, 0f, 100f, 100f, fill)
-        fill.shader = RadialGradient(35f, 30f, 90f, Color.WHITE, 0xFFEFF0F7.toInt(), Shader.TileMode.CLAMP)
-        c.drawRoundRect(2f, 2f, 98f, 98f, 30f, 30f, fill)
-        fill.shader = null
-        val pips = when (face) {
-            1 -> listOf(50f to 50f)
-            2 -> listOf(28f to 28f, 72f to 72f)
-            3 -> listOf(27f to 27f, 50f to 50f, 73f to 73f)
-            4 -> listOf(28f to 28f, 72f to 28f, 28f to 72f, 72f to 72f)
-            5 -> listOf(27f to 27f, 73f to 27f, 50f to 50f, 27f to 73f, 73f to 73f)
-            else -> listOf(29f to 24f, 71f to 24f, 29f to 50f, 71f to 50f, 29f to 76f, 71f to 76f)
-        }
-        val pr = if (face == 1) 15f else 10.5f
-        val pc = if (p == 2) 0xFFE09000.toInt() else PCOLORS[p]
-        for ((x, y) in pips) {
-            // recessed, perfectly round pip: dark rim, coloured bowl, light lower edge
-            fill.color = 0x40FFFFFF
-            c.drawCircle(x, y + 1.6f, pr + 1.2f, fill)
-            fill.color = darken(pc, 0.45f)
-            c.drawCircle(x, y, pr, fill)
-            fill.shader = RadialGradient(x + pr * 0.25f, y + pr * 0.35f, pr * 1.05f,
-                intArrayOf(lighten(pc, 0.15f), pc, darken(pc, 0.35f)), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
-            c.drawCircle(x, y + pr * 0.08f, pr * 0.86f, fill)
-            fill.shader = null
-        }
-    }
+    private fun drawFace(c: Canvas, face: Int, p: Int) = Art.drawFace(c, face, p)
 
     // ---------- player boxes ----------
     private fun drawBox(c: Canvas, p: Int, n: Long, pulse: Float) {
@@ -1254,12 +1182,20 @@ class BoardView(
             }
         } else {
             val cx = r.centerX(); val cy = r.centerY()
-            fill.shader = RadialGradient(cx - B * 0.1f, cy - B * 0.12f, B * 0.42f, Color.WHITE, 0xFFE3E4F5.toInt(), Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, B * 0.3f, fill); fill.shader = null
-            emoji.textSize = B * 0.42f
             val rank = game.ranking.indexOf(p)
-            val face = when { rank >= 0 -> "🏆"; game.types[p] == PType.BOT -> "🤖"; else -> "🙂" }
-            c.drawText(face, cx, cy + B * 0.15f, emoji)
+            val photo = if (game.types[p] == PType.HUMAN) Avatars.get(context, p) else null
+            if (photo != null) {
+                c.drawBitmap(photo, null, RectF(cx - B * 0.36f, cy - B * 0.36f, cx + B * 0.36f, cy + B * 0.36f), bmpPaint)
+                stroke.color = Color.WHITE; stroke.strokeWidth = B * 0.03f
+                c.drawCircle(cx, cy, B * 0.36f, stroke)
+                if (rank >= 0) { emoji.textSize = B * 0.3f; c.drawText("🏆", cx + B * 0.28f, cy + B * 0.38f, emoji) }
+            } else {
+                fill.shader = RadialGradient(cx - B * 0.1f, cy - B * 0.12f, B * 0.42f, Color.WHITE, 0xFFE3E4F5.toInt(), Shader.TileMode.CLAMP)
+                c.drawCircle(cx, cy, B * 0.3f, fill); fill.shader = null
+                emoji.textSize = B * 0.42f
+                val face = when { rank >= 0 -> "🏆"; game.types[p] == PType.BOT -> "🤖"; else -> "🙂" }
+                c.drawText(face, cx, cy + B * 0.15f, emoji)
+            }
         }
 
         if (game.powerMode && game.magic[p] > 0) {
@@ -1372,6 +1308,8 @@ class BoardView(
 
     private fun drawParticles(c: Canvas, dt: Float) {
         if (parts.isEmpty()) return
+        val cap = if (lowFx) 180 else 420
+        if (parts.size > cap) parts.subList(0, parts.size - cap).clear()
         val g = cs * 14f
         val it = parts.iterator()
         while (it.hasNext()) {
@@ -1405,8 +1343,7 @@ class BoardView(
                 PK.SHARD -> {
                     fill.color = withAlpha(q.color, (255 * lf).toInt())
                     c.save(); c.rotate(q.rot, q.x, q.y)
-                    val path = Path().apply { moveTo(q.x, q.y - q.size); lineTo(q.x + q.size * 0.5f, q.y); lineTo(q.x, q.y + q.size); lineTo(q.x - q.size * 0.5f, q.y); close() }
-                    c.drawPath(path, fill)
+                    c.drawRect(q.x - q.size * 0.35f, q.y - q.size, q.x + q.size * 0.35f, q.y + q.size, fill)
                     c.restore()
                 }
                 PK.SPARK -> {

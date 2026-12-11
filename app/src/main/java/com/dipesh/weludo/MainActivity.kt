@@ -50,7 +50,9 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var soundOn = true
     private var shakeOn = true
     private var instantRoll = false
+    private var lowFx = false
 
+    private val avatarViews = arrayOfNulls<AvatarView>(4)
     private var updateInfo: Updater.Info? = null
     private var updateBtn: TextView? = null
     private var downloading = false
@@ -80,6 +82,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         soundOn = prefs.getBoolean("sound", true)
         shakeOn = prefs.getBoolean("shake", true)
         instantRoll = prefs.getBoolean("instant", false)
+        lowFx = prefs.getBoolean("lowfx", false)
     }
 
     private fun saveSettings() {
@@ -87,7 +90,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .putString("types", types.joinToString(",") { it.name })
             .putInt("speed", speedIdx).putBoolean("safe", safeStars).putBoolean("three", threeSixes)
             .putBoolean("auto", autoMove).putBoolean("sound", soundOn).putBoolean("shake", shakeOn)
-            .putBoolean("instant", instantRoll)
+            .putBoolean("instant", instantRoll).putBoolean("lowfx", lowFx)
             .apply()
     }
 
@@ -95,13 +98,25 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun bg(color: Int): StateListDrawable {
-        fun gd(fill: Int, stroke: Int, sw: Int) = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat(); setColor(fill); setStroke(sw, stroke)
+        fun glossy(top: Int, bottom: Int, strokeC: Int, sw: Int, pressed: Boolean): android.graphics.drawable.Drawable {
+            val r = dp(18).toFloat()
+            val shadow = GradientDrawable().apply { cornerRadius = r; setColor(darken(bottom, 0.35f)) }
+            val face = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
+                cornerRadius = r; setStroke(sw, strokeC)
+            }
+            val shine = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x55FFFFFF, 0x00FFFFFF)).apply { cornerRadius = r }
+            val ld = android.graphics.drawable.LayerDrawable(arrayOf(shadow, face, shine))
+            val depth = if (pressed) dp(1) else dp(4)
+            ld.setLayerInset(0, 0, depth, 0, 0)
+            ld.setLayerInset(1, 0, if (pressed) depth else 0, 0, depth)
+            ld.setLayerInset(2, dp(6), (if (pressed) depth else 0) + dp(3), dp(6), dp(22))
+            return ld
         }
+        val top = lighten(color, 0.3f)
         return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), gd(lighten(color, 0.25f), Color.WHITE, dp(3)))
-            addState(intArrayOf(android.R.attr.state_pressed), gd(lighten(color, 0.2f), 0, 0))
-            addState(intArrayOf(), gd(color, 0x33FFFFFF, dp(1)))
+            addState(intArrayOf(android.R.attr.state_pressed), glossy(color, darken(color, 0.1f), 0, 0, true))
+            addState(intArrayOf(android.R.attr.state_focused), glossy(lighten(color, 0.45f), lighten(color, 0.1f), Color.WHITE, dp(3), false))
+            addState(intArrayOf(), glossy(top, color, 0x33FFFFFF, dp(1), false))
         }
     }
 
@@ -135,7 +150,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         board = null
         dialog?.dismiss()
         val root = FrameLayout(this)
-        root.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF2A3166.toInt(), 0xFF141833.toInt(), 0xFF0A0C1C.toInt()))
+        root.addView(MenuBgView(this, lowFx), FrameLayout.LayoutParams(-1, -1))
         val scroll = ScrollView(this)
         scroll.isFillViewport = true
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
@@ -145,13 +160,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val width = minOf(resources.displayMetrics.widthPixels, dp(560))
         scroll.addView(col, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
 
-        val title = SpannableStringBuilder("LUDO")
-        for (i in 0..3) title.setSpan(ForegroundColorSpan(PCOLORS[i]), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        col.addView(label("", 1f).apply {
-            text = title; textSize = 60f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            setShadowLayer(dp(6).toFloat(), 0f, dp(3).toFloat(), 0xAA000000.toInt()); letterSpacing = 0.15f
-        })
-        col.addView(label("WeLudo · fair random dice", 14f, 0xAAFFFFFF.toInt()))
+        col.addView(MenuHeaderView(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)))
 
         val ub = button("", 0xFF00897B.toInt(), 18f) { startUpdate() }
         ub.visibility = View.GONE
@@ -166,19 +175,31 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             col.addView(b, lp(22)); first = b
         }
 
-        col.addView(label("PLAYERS", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
+        col.addView(label("PLAYERS  ·  tap a picture to set a photo, hold to remove", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
         for (p in 0..3) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            val dot = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(PCOLORS[p]); setStroke(dp(2), Color.WHITE) } }
-            row.addView(dot, LinearLayout.LayoutParams(dp(26), dp(26)))
+            val av = AvatarView(this, p).apply {
+                bot = types[p] == PType.BOT
+                isFocusable = true; isClickable = true
+                contentDescription = "${PNAMES[p]} photo"
+                setOnClickListener { sound.play("click"); pickAvatar(p) }
+                setOnLongClickListener {
+                    Avatars.clear(this@MainActivity, p); invalidate()
+                    Toast.makeText(this@MainActivity, "${PNAMES[p]} photo removed", Toast.LENGTH_SHORT).show(); true
+                }
+                setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.15f else 1f).scaleY(if (f) 1.15f else 1f).setDuration(120).start() }
+            }
+            avatarViews[p] = av
+            row.addView(av, LinearLayout.LayoutParams(dp(50), dp(50)))
             row.addView(label(PNAMES[p], 18f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, 0, 0); typeface = Typeface.DEFAULT_BOLD },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             fun colorFor(t: PType) = if (t == PType.OFF) 0xFF2A3157.toInt() else PDARK[p]
             val b = button(typeLabel(types[p]), colorFor(types[p]), 16f) { v ->
                 types[p] = PType.values()[(types[p].ordinal + 1) % 3]
                 v.text = typeLabel(types[p]); v.background = bg(colorFor(types[p])); saveSettings()
+                avatarViews[p]?.let { it.bot = types[p] == PType.BOT; it.invalidate() }
             }
             row.addView(b, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT))
             col.addView(row, lp(8))
@@ -199,6 +220,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         col.addView(button("Three 6s lose the turn: ${onOff(threeSixes)}") { v -> threeSixes = !threeSixes; v.text = "Three 6s lose the turn: ${onOff(threeSixes)}"; saveSettings() }, lp(8))
         col.addView(button("Auto-move single option: ${onOff(autoMove)}") { v -> autoMove = !autoMove; v.text = "Auto-move single option: ${onOff(autoMove)}"; saveSettings() }, lp(8))
         col.addView(button("Shake phone to roll: ${onOff(shakeOn)}") { v -> shakeOn = !shakeOn; v.text = "Shake phone to roll: ${onOff(shakeOn)}"; saveSettings() }, lp(8))
+        col.addView(button("Effects quality: ${if (lowFx) "Low (faster)" else "High"}") { v -> lowFx = !lowFx; v.text = "Effects quality: ${if (lowFx) "Low (faster)" else "High"}"; saveSettings() }, lp(8))
         col.addView(button("Sound: ${onOff(soundOn)}") { v -> soundOn = !soundOn; sound.enabled = soundOn; v.text = "Sound: ${onOff(soundOn)}"; saveSettings() }, lp(8))
 
         col.addView(label("MORE", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
@@ -211,6 +233,34 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         immersive()
         first?.requestFocus()
         if (updateInfo == null) checkUpdates(false)
+    }
+
+    // ---------- avatars ----------
+    private fun pickAvatar(p: Int) {
+        val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent.createChooser(i, "Photo for ${PNAMES[p]}"), 100 + p)
+        } catch (e: Exception) {
+            Toast.makeText(this, "No photo picker on this device", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        val p = requestCode - 100
+        val uri = data?.data
+        if (p in 0..3 && resultCode == RESULT_OK && uri != null) {
+            Thread {
+                val ok = Avatars.save(this, p, uri)
+                runOnUiThread {
+                    avatarViews[p]?.invalidate()
+                    if (!ok) Toast.makeText(this, "Couldn't use that photo", Toast.LENGTH_SHORT).show()
+                }
+            }.start()
+        }
     }
 
     // ---------- in-game updates ----------
@@ -297,7 +347,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
 
     private fun startGame(g: Game) {
         board?.dispose()
-        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll)
+        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx)
         board = b
         setContentView(b)
         immersive()

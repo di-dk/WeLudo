@@ -27,12 +27,13 @@ class Sound(ctx: Context) {
     var enabled = true
 
     init {
-        val dir = File(ctx.cacheDir, "snd_v3").apply { mkdirs() }
+        val dir = File(ctx.cacheDir, "snd_v5").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
             "click" to ::click, "turn" to ::turn, "land" to ::land, "boom" to ::boom,
-            "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd
+            "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd,
+            "collect" to ::collect, "whoosh" to ::whoosh, "fuse" to ::fuse, "start" to ::startJingle
         )
         for ((name, gen) in gens) {
             val f = File(dir, "$name.wav")
@@ -153,8 +154,9 @@ class Sound(ctx: Context) {
     }
 
     private fun click(): FloatArray {
-        val b = buf(0.04)
-        addTone(b, 0.0, 0.04, 1400.0, 1100.0, 0.6, 90.0)
+        val b = buf(0.07)
+        addTone(b, 0.0, 0.06, 900.0, 1300.0, 0.5, 60.0, 0.3)
+        addNoise(b, 0.0, 0.006, 0.2, 400.0)
         return b
     }
 
@@ -213,6 +215,41 @@ class Sound(ctx: Context) {
         val b = buf(0.6)
         addTone(b, 0.0, 0.55, 440.0, 880.0, 0.4, 4.0, 0.5)
         addTone(b, 0.05, 0.5, 660.0, 1320.0, 0.25, 4.0)
+        return b
+    }
+
+    private fun collect(): FloatArray {
+        val b = buf(0.35)
+        addTone(b, 0.0, 0.15, 1318.5, 1318.5, 0.4, 14.0, 0.2)
+        addTone(b, 0.07, 0.25, 1975.5, 1975.5, 0.4, 10.0, 0.2)
+        return b
+    }
+
+    private fun whoosh(): FloatArray {
+        val b = buf(0.5)
+        val n = (0.45 * sr).toInt()
+        var lp = 0.0
+        for (i in 0 until n) {
+            val t = i.toDouble() / n
+            lp = lp * 0.8 + (rnd.nextDouble() * 2 - 1) * 0.2
+            b[i] += (lp * 2.2 * Math.sin(Math.PI * t)).toFloat()
+        }
+        addTone(b, 0.0, 0.45, 300.0, 900.0, 0.15, 3.0)
+        return b
+    }
+
+    private fun fuse(): FloatArray {
+        val b = buf(0.45)
+        var t = 0.0
+        while (t < 0.42) { addNoise(b, t, 0.012, 0.6, 300.0); t += 0.012 + rnd.nextDouble() * 0.02 }
+        return b
+    }
+
+    private fun startJingle(): FloatArray {
+        val b = buf(1.1)
+        val n = doubleArrayOf(392.0, 523.25, 659.25, 783.99, 1046.5)
+        n.forEachIndexed { i, f -> addTone(b, i * 0.09, 0.6, f, f, 0.32, 5.0, 0.35) }
+        addNoise(b, 0.0, 0.3, 0.15, 12.0)
         return b
     }
 
