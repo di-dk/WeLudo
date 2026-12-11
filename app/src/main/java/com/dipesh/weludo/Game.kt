@@ -67,7 +67,7 @@ object Pw {
         "jumps 6 squares further",
         "can't be cut for 3 turns",
         "pick your next dice number",
-        "burns the nearest enemy ahead",
+        "sets the next 6 squares on fire for 3 rounds; enemies there burn",
         "blasts enemies 2 squares around",
         "sends your token back home",
         "freezes your token for a turn"
@@ -87,6 +87,9 @@ class MoveResult {
     var rocketSteps = 0
     var reachedHome = false
     var playerFinished = false
+    var burned = false                     // walked into someone's fire trail
+    var burnOwner = -1
+    val ignited = ArrayList<Int>()         // track squares set ablaze by this move
 }
 
 object Mode {
@@ -139,6 +142,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     val shield = Array(4) { IntArray(4) }  // turns of shield left
     val frozen = Array(4) { IntArray(4) }  // turns frozen left
     val magic = IntArray(4)                // stored magic dice
+    val fires = HashMap<Int, IntArray>()   // burning track square -> [owner, rounds left]
 
     fun active(p: Int) = types[p] != PType.OFF
     fun done(p: Int) = when (mode) {
@@ -192,7 +196,11 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
             if (!isSafe(ti)) {
                 for (v in enemiesOn(p, ti)) { res.captured += v; sendHome(v[0], v[1]) }
             }
-            if (powerMode) tiles.remove(ti)?.let { ty -> trigger(p, t, ti, ty, res) }
+            val fire = fires[ti]
+            if (fire != null && fire[0] != p && shield[p][t] == 0) {
+                res.burned = true; res.burnOwner = fire[0]
+                sendHome(p, t); deaths[p]++; kills[fire[0]]++
+            } else if (powerMode) tiles.remove(ti)?.let { ty -> trigger(p, t, ti, ty, res) }
         }
         for (v in res.captured + res.blasted) { kills[p]++; deaths[v[0]]++ }
         if (pos[p][t] == Board.FINISH) res.reachedHome = true
@@ -206,8 +214,12 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
             Pw.ROCKET -> res.rocketSteps = min(6, Board.FINISH - pos[p][t])
             Pw.SHIELD -> shield[p][t] = 3
             Pw.MAGIC -> magic[p] = min(3, magic[p] + 1)
-            Pw.FIRE -> {
-                fireTarget(p, ti)?.let { res.blasted += it; sendHome(it[0], it[1]) }
+            Pw.FIRE -> for (k in 1..6) {   // the next 6 squares burn for 3 rounds
+                val tk = (ti + k) % 52
+                if (isSafe(tk)) continue
+                fires[tk] = intArrayOf(p, 3)
+                res.ignited += tk
+                for (v in enemiesOn(p, tk)) { res.blasted += v; sendHome(v[0], v[1]) }
             }
             Pw.TNT -> {
                 for (k in -2..2) {
@@ -240,6 +252,11 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
 
     /** Called when a player's new turn begins (not on bonus rolls). */
     fun beginTurn(p: Int) {
+        val fi = fires.entries.iterator()
+        while (fi.hasNext()) {
+            val e = fi.next()
+            if (e.value[0] == p) { e.value[1] = e.value[1] - 1; if (e.value[1] <= 0) fi.remove() }
+        }
         for (t in 0..3) {
             if (shield[p][t] > 0) shield[p][t]--
             if (frozen[p][t] > 0) frozen[p][t]--
@@ -249,7 +266,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     fun spawnTile(rng: SecureRandom): Boolean {
         val occupied = HashSet<Int>()
         for (q in 0..3) for (u in 0..3) { val r = pos[q][u]; if (r in 0..50) occupied += Board.trackIndex(q, r) }
-        val free = (0..51).filter { !isSafe(it) && it !in Board.START && it !in Board.STARS && it !in occupied && it !in tiles }
+        val free = (0..51).filter { !isSafe(it) && it !in Board.START && it !in Board.STARS && it !in occupied && it !in tiles && it !in fires }
         if (free.isEmpty()) return false
         val total = Pw.WEIGHT.sum()
         var w = rng.nextInt(total)
@@ -286,7 +303,8 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         kills.joinToString(","),
         deaths.joinToString(","),
         mode.toString(),
-        timeLeft.toString()
+        timeLeft.toString(),
+        fires.entries.joinToString(",") { "${it.key}:${it.value[0]}:${it.value[1]}" }
     ).joinToString("|")
 
     companion object {
@@ -303,6 +321,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 val power = f.size > 7 && f[7] == "1"
                 val g = Game(types, f[1] == "1", f[2] == "1", power, if (f.size > 15) f[14].toInt().coerceIn(0, 3) else Mode.CLASSIC)
                 if (f.size > 15) g.timeLeft = f[15].toLong()
+                if (f.size > 16) f[16].split(",").filter { it.isNotEmpty() }.forEach { val q = it.split(":"); g.fires[q[0].toInt()] = intArrayOf(q[1].toInt(), q[2].toInt()) }
                 g.current = f[3].toInt()
                 g.sixRun = f[4].toInt()
                 grid(f[5], g.pos)
@@ -381,6 +400,7 @@ object Bot {
                 }
             }
             if (g.shield[p][t] == 0) s -= danger(g, p, ti) * 26.0
+            g.fires[ti]?.let { if (it[0] != p && g.shield[p][t] == 0) s -= 70.0 + to * 0.8 }
         }
         if (from in 0..50 && g.shield[p][t] == 0) {
             val fi = Board.trackIndex(p, from)

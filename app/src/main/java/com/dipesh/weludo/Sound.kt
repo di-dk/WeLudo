@@ -31,7 +31,7 @@ class Sound(ctx: Context) {
     private val rnd = Random(7)
 
     init {
-        val dir = File(ctx.filesDir, "snd_v8").apply { mkdirs() }
+        val dir = File(ctx.filesDir, "snd_v9").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
@@ -39,7 +39,7 @@ class Sound(ctx: Context) {
             "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd,
             "collect" to ::collect, "whoosh" to ::whoosh, "fuse" to ::fuse, "start" to ::startJingle,
             "pop" to ::pop, "slash" to ::slash, "firework" to ::firework, "drop" to ::drop,
-            "tick" to ::tick, "gong" to ::gong, "out" to ::out
+            "tick" to ::tick, "gong" to ::gong, "out" to ::out, "die" to ::die
         )
         Thread {   // synthesize off the UI thread so the first launch is not delayed
         for ((name, gen) in gens) {
@@ -315,6 +315,14 @@ class Sound(ctx: Context) {
         val b = buf(0.16)
         addTone(b, 0.0, 0.14, 260.0, 120.0, 0.9, 28.0, 0.5)
         addNoise(b, 0.0, 0.03, 0.5, 140.0)
+        return b
+    }
+
+    private fun die(): FloatArray {
+        val b = buf(0.6)
+        addTone(b, 0.0, 0.5, 700.0, 140.0, 0.6, 5.0, 0.5)
+        addTone(b, 0.03, 0.5, 1050.0, 210.0, 0.25, 6.0)
+        addNoise(b, 0.0, 0.08, 0.5, 40.0)
         return b
     }
 

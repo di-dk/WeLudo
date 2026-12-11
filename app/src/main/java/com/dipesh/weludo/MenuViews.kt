@@ -197,10 +197,12 @@ class AvatarView(ctx: Context, private val p: Int) : View(ctx) {
         val s = min(width, height).toFloat()
         val cx = width / 2f; val cy = height / 2f; val r = s / 2f
         paint.color = PCOLORS[p]
-        c.drawCircle(cx, cy, r, paint)
+        c.drawRoundRect(cx - r, cy - r, cx + r, cy + r, r * 0.3f, r * 0.3f, paint)
         val av = Avatars.get(context, p)
         if (av != null && !bot) {
-            c.drawBitmap(av, null, RectF(cx - r * 0.86f, cy - r * 0.86f, cx + r * 0.86f, cy + r * 0.86f), paint)
+            val ir = RectF(cx - r * 0.88f, cy - r * 0.88f, cx + r * 0.88f, cy + r * 0.88f)
+            val clip = android.graphics.Path().apply { addRoundRect(ir, r * 0.24f, r * 0.24f, android.graphics.Path.Direction.CW) }
+            c.save(); c.clipPath(clip); c.drawBitmap(av, null, ir, paint); c.restore()
         } else {
             paint.color = Color.WHITE
             c.drawCircle(cx, cy, r * 0.82f, paint)
@@ -239,7 +241,7 @@ class CropView(ctx: Context, private val src: Bitmap) : View(ctx) {
         tx = w / 2f - src.width * scale / 2; ty = h / 2f - src.height * scale / 2
         hole.reset()
         hole.addRect(0f, 0f, w.toFloat(), h.toFloat(), android.graphics.Path.Direction.CW)
-        hole.addCircle(w / 2f, h / 2f, cr, android.graphics.Path.Direction.CCW)
+        hole.addRoundRect(RectF(w / 2f - cr, h / 2f - cr, w / 2f + cr, h / 2f + cr), cr * 0.22f, cr * 0.22f, android.graphics.Path.Direction.CCW)
         ring.strokeWidth = max(3f, cr * 0.02f)
     }
 
@@ -292,7 +294,7 @@ class CropView(ctx: Context, private val src: Bitmap) : View(ctx) {
         c.drawColor(0xFF120B3A.toInt())
         c.drawBitmap(src, null, RectF(tx, ty, tx + src.width * scale, ty + src.height * scale), paint)
         c.drawPath(hole, dim)
-        c.drawCircle(width / 2f, height / 2f, cr, ring)
+        c.drawRoundRect(width / 2f - cr, height / 2f - cr, width / 2f + cr, height / 2f + cr, cr * 0.22f, cr * 0.22f, ring)
     }
 
     /** The circle's contents as a 256px round avatar. */
@@ -306,7 +308,7 @@ class CropView(ctx: Context, private val src: Bitmap) : View(ctx) {
         val m = android.graphics.Matrix()
         m.setScale(scale * k, scale * k); m.postTranslate(left, top)
         shader.setLocalMatrix(m)
-        c.drawCircle(128f, 128f, 128f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader })
+        c.drawRect(0f, 0f, 256f, 256f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader })
         return out
     }
 }

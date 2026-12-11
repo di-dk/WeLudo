@@ -443,7 +443,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val root = FrameLayout(this)
         val crop = CropView(this, bmp)
         root.addView(crop, FrameLayout.LayoutParams(-1, -1))
-        root.addView(label("Move and zoom to fit ${PNAMES[p]}'s photo in the circle", 15f).apply {
+        root.addView(label("Move and zoom to fit ${PNAMES[p]}'s photo in the frame", 15f).apply {
             setPadding(dp(16), dp(20), dp(16), dp(8)); setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
         }, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(8), dp(12), dp(20)) }
