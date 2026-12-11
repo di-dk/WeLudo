@@ -33,10 +33,40 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-val PCOLORS = intArrayOf(0xFFF0443A.toInt(), 0xFF22C230.toInt(), 0xFFFFD02E.toInt(), 0xFF1E9BF0.toInt())
-val PLIGHT = intArrayOf(0xFFFF8A80.toInt(), 0xFF7EE787.toInt(), 0xFFFFE98A.toInt(), 0xFF80CCFF.toInt())
-val PDARK = intArrayOf(0xFFB0201A.toInt(), 0xFF138A1E.toInt(), 0xFFD69A00.toInt(), 0xFF0B66B0.toInt())
-val PNAMES = arrayOf("Red", "Green", "Yellow", "Blue")
+/** The four player colours; Palette rearranges which colour sits in which corner. */
+object Palette {
+    val BASE = intArrayOf(0xFFF0443A.toInt(), 0xFF22C230.toInt(), 0xFFFFD02E.toInt(), 0xFF1E9BF0.toInt())
+    val BASE_LIGHT = intArrayOf(0xFFFF8A80.toInt(), 0xFF7EE787.toInt(), 0xFFFFE98A.toInt(), 0xFF80CCFF.toInt())
+    val BASE_DARK = intArrayOf(0xFFB0201A.toInt(), 0xFF138A1E.toInt(), 0xFFD69A00.toInt(), 0xFF0B66B0.toInt())
+    val BASE_NAMES = arrayOf("Red", "Green", "Yellow", "Blue")
+    val order = intArrayOf(0, 1, 2, 3)
+
+    fun parse(s: String?): IntArray {
+        val v = s?.split(",")?.mapNotNull { it.toIntOrNull() } ?: return intArrayOf(0, 1, 2, 3)
+        return if (v.size == 4 && v.sorted() == listOf(0, 1, 2, 3)) v.toIntArray() else intArrayOf(0, 1, 2, 3)
+    }
+
+    fun apply(o: IntArray) {
+        for (i in 0..3) {
+            order[i] = o[i]
+            PCOLORS[i] = BASE[o[i]]; PLIGHT[i] = BASE_LIGHT[o[i]]; PDARK[i] = BASE_DARK[o[i]]; PNAMES[i] = BASE_NAMES[o[i]]
+        }
+        Art.clearCaches()
+    }
+
+    /** Give corner i the next colour, swapping with whichever corner had it. */
+    fun cycle(i: Int) {
+        val next = (order[i] + 1) % 4
+        val j = order.indexOf(next)
+        val o = order.copyOf(); o[j] = o[i]; o[i] = next
+        apply(o)
+    }
+}
+
+val PCOLORS = Palette.BASE.copyOf()
+val PLIGHT = Palette.BASE_LIGHT.copyOf()
+val PDARK = Palette.BASE_DARK.copyOf()
+val PNAMES = Palette.BASE_NAMES.copyOf()
 
 fun ordinal(n: Int) = when (n) { 1 -> "1st"; 2 -> "2nd"; 3 -> "3rd"; else -> "${n}th" }
 
@@ -192,9 +222,10 @@ class BoardView(
         vw = w.toFloat(); vh = h.toFloat()
         val W = vw; val H = vh
         val landscape = W > H * 1.1f
-        val m = min(W, H) * 0.03f
+        val m = min(W, H) * 0.02f
+        val fit = 15f / 15.5f   // leave room for the thin frame around the board
         if (landscape) {
-            bs = min(H - 2 * m, W * 0.6f)
+            bs = min(H * fit, W * 0.64f)
             bx = (W - bs) / 2; by = (H - bs) / 2
             B = min(bs * 0.17f, bx * 0.42f)
             boxR[0].set(bx - m - B, by + bs * 0.06f, bx - m, by + bs * 0.06f + B)
@@ -204,7 +235,7 @@ class BoardView(
             val ps = B * 0.5f
             pauseR.set(boxR[0].centerX() - ps / 2, H / 2 - ps / 2, boxR[0].centerX() + ps / 2, H / 2 + ps / 2)
         } else {
-            bs = min(W - 2 * m, H * 0.66f)
+            bs = min(W * fit, H * 0.72f)
             bx = (W - bs) / 2; by = (H - bs) / 2
             B = min(bs * 0.17f, by - 2 * m)
             val inset = bs * 0.2f
@@ -784,10 +815,10 @@ class BoardView(
         fill.color = Color.WHITE
         fill.shader = android.graphics.SweepGradient(7.5f * s, 7.5f * s,
             intArrayOf(PCOLORS[1], PCOLORS[2], PCOLORS[3], PCOLORS[0], PCOLORS[1]), floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f))
-        c.drawRoundRect(rc(-0.38f, -0.38f, 15.38f, 15.38f), s * 0.75f, s * 0.75f, fill)
+        c.drawRoundRect(rc(-0.24f, -0.24f, 15.24f, 15.24f), s * 0.6f, s * 0.6f, fill)
         fill.shader = null
         fill.color = Color.WHITE
-        c.drawRoundRect(rc(-0.16f, -0.16f, 15.16f, 15.16f), s * 0.5f, s * 0.5f, fill)
+        c.drawRoundRect(rc(-0.1f, -0.1f, 15.1f, 15.1f), s * 0.45f, s * 0.45f, fill)
         fill.color = 0xFFF3F0FF.toInt()
         c.drawRoundRect(rc(0f, 0f, 15f, 15f), s * 0.35f, s * 0.35f, fill)
 
@@ -994,7 +1025,7 @@ class BoardView(
     private class TD(val x: Float, val ground: Float, val r: Float, val p: Int, val t: Int, val lift: Float, val movable: Boolean)
 
     private fun drawTokens(c: Canvas, n: Long, pulse: Float) {
-        val r = cs * 0.4f
+        val r = cs * 0.43f
         flies.removeAll { n > it.start + it.dur }
         val groups = LinkedHashMap<Long, MutableList<IntArray>>()
         for (p in 0..3) {
@@ -1187,7 +1218,7 @@ class BoardView(
                 fill.color = 0x55000000; c.drawCircle(bxp, byp + B * 0.03f, br, fill)
                 fill.color = PCOLORS[p]; c.drawCircle(bxp, byp, br, fill)
                 stroke.color = Color.WHITE; stroke.strokeWidth = B * 0.035f; c.drawCircle(bxp, byp, br, stroke)
-                text.textSize = br * 1.25f; text.color = if (p == 2) 0xFF3A2A00.toInt() else Color.WHITE
+                text.textSize = br * 1.25f; text.color = if (Palette.order[p] == 2) 0xFF3A2A00.toInt() else Color.WHITE
                 c.drawText("${game.dice}", bxp, byp + br * 0.45f, text)
             }
         } else {

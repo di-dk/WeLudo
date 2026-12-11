@@ -211,6 +211,12 @@ object Art {
         c.drawBitmap(spr, null, RectF(left, top, left + g.w * k, top + g.h * k), bmp)
     }
 
+    /** Drop colour-dependent sprites (after the board colours change). */
+    fun clearCaches() {
+        for (i in faceCache.indices) faceCache[i] = null
+        for (i in pawnBmp.indices) pawnBmp[i] = null
+    }
+
     // ---------- dice ----------
     private const val FS = 128
     private val faceCache = arrayOfNulls<Bitmap>(24)
@@ -240,7 +246,7 @@ object Art {
             else -> listOf(29f to 24f, 71f to 24f, 29f to 50f, 71f to 50f, 29f to 76f, 71f to 76f)
         }
         val pr = if (face == 1) 15f else 10.5f
-        val pc = if (p == 2) 0xFFE09000.toInt() else PCOLORS[p]
+        val pc = if (Palette.order[p] == 2) 0xFFE09000.toInt() else PCOLORS[p]
         for ((x, y) in pips) {
             fill.color = 0x40FFFFFF
             c.drawCircle(x, y + 1.6f, pr + 1.2f, fill)

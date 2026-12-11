@@ -48,6 +48,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var threeSixes = true
     private var autoMove = true
     private var soundOn = true
+    private var musicOn = true
+    private lateinit var music: Music
     private var shakeOn = true
     private var instantRoll = false
     private var lowFx = false
@@ -65,6 +67,9 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         prefs = getSharedPreferences("weludo", Context.MODE_PRIVATE)
         loadSettings()
         sound = Sound(this)
+        music = Music(this)
+        music.enabled = musicOn
+        music.start()
         Thread { for (p in 0..3) Art.pawn(p) }.start()   // warm up 3D pawn sprites off the UI thread
         sound.enabled = soundOn
         sensors = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -81,6 +86,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         threeSixes = prefs.getBoolean("three", true)
         autoMove = prefs.getBoolean("auto", true)
         soundOn = prefs.getBoolean("sound", true)
+        musicOn = prefs.getBoolean("music", true)
+        Palette.apply(Palette.parse(prefs.getString("colors", null)))
         shakeOn = prefs.getBoolean("shake", true)
         instantRoll = prefs.getBoolean("instant", false)
         lowFx = prefs.getBoolean("lowfx", false)
@@ -90,7 +97,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         prefs.edit()
             .putString("types", types.joinToString(",") { it.name })
             .putInt("speed", speedIdx).putBoolean("safe", safeStars).putBoolean("three", threeSixes)
-            .putBoolean("auto", autoMove).putBoolean("sound", soundOn).putBoolean("shake", shakeOn)
+            .putBoolean("auto", autoMove).putBoolean("sound", soundOn).putBoolean("music", musicOn).putBoolean("shake", shakeOn)
             .putBoolean("instant", instantRoll).putBoolean("lowfx", lowFx)
             .apply()
     }
@@ -285,7 +292,9 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "👆  Auto-move single option: ${onOff(autoMove)}",
             "📳  Shake phone to roll: ${onOff(shakeOn)}",
             "✨  Effects quality: ${if (lowFx) "Low (faster)" else "High"}",
-            "🔊  Sound: ${onOff(soundOn)}"
+            "🔊  Sound effects: ${onOff(soundOn)}",
+            "🎵  Background music: ${onOff(musicOn)}",
+            "🎨  Board colours: ${(0..3).joinToString(" · ") { PNAMES[it] }}"
         )
         dialog = AlertDialog.Builder(this, dialogTheme)
             .setTitle("Settings")
@@ -299,12 +308,32 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
                     5 -> shakeOn = !shakeOn
                     6 -> { lowFx = !lowFx; saveSettings(); showMenu(); showSettings(); return@setItems }
                     7 -> { soundOn = !soundOn; sound.enabled = soundOn }
+                    8 -> { musicOn = !musicOn; music.enabled = musicOn; if (musicOn) music.start() }
+                    9 -> { sound.play("click"); showColors(); return@setItems }
                 }
                 sound.play("click")
                 saveSettings()
                 showSettings()
             }
             .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun showColors() {
+        val corners = arrayOf("Top-left", "Top-right", "Bottom-right", "Bottom-left")
+        val items = Array(4) { "${corners[it]}:  ${PNAMES[it]}" }
+        dialog = AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Board colours — tap a corner to change")
+            .setItems(items) { _, i ->
+                Palette.cycle(i)
+                prefs.edit().putString("colors", Palette.order.joinToString(",")).apply()
+                sound.play("click")
+                showMenu(); showColors()
+            }
+            .setNeutralButton("Reset") { _, _ ->
+                Palette.apply(intArrayOf(0, 1, 2, 3)); prefs.edit().remove("colors").apply(); showMenu()
+            }
+            .setPositiveButton("Done") { _, _ -> showMenu() }
             .show()
     }
 
@@ -559,17 +588,20 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         immersive()
         if (dialog?.isShowing != true) board?.paused = false
         sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        if (::music.isInitialized && musicOn) music.resume()
     }
 
     override fun onPause() {
         super.onPause()
         board?.paused = true
         sensors?.unregisterListener(this)
+        if (::music.isInitialized) music.stopForBackground()
     }
 
     override fun onDestroy() {
         board?.dispose()
         sound.release()
+        music.release()
         super.onDestroy()
     }
 
