@@ -1,5 +1,8 @@
 package com.dipesh.weludo
 
+import java.security.SecureRandom
+import kotlin.math.abs
+import kotlin.math.min
 import kotlin.random.Random
 
 enum class PType { HUMAN, BOT, OFF }
@@ -7,13 +10,9 @@ enum class PType { HUMAN, BOT, OFF }
 /**
  * Board geometry on a 15x15 grid (col, row), row 0 at the top.
  * Players: 0 Red (top-left), 1 Green (top-right), 2 Yellow (bottom-right), 3 Blue (bottom-left).
- * Play goes clockwise in that order.
  *
- * A token's position is stored relative to its owner:
- *  -1      = in the yard
- *  0..50   = on the shared track (0 = own start square)
- *  51..55  = own home column
- *  56      = finished (home triangle)
+ * Token position is relative to its owner:
+ *  -1 yard, 0..50 shared track (0 = own start), 51..55 home column, 56 finished.
  */
 object Board {
     const val FINISH = 56
@@ -41,7 +40,6 @@ object Board {
 
     fun trackIndex(p: Int, rel: Int) = (START[p] + rel) % 52
 
-    /** k = 1..5 along the home column */
     fun homeCell(p: Int, k: Int): IntArray = when (p) {
         0 -> intArrayOf(k, 7)
         1 -> intArrayOf(7, k)
@@ -53,19 +51,57 @@ object Board {
         if (rel <= 50) TRACK[trackIndex(p, rel)] else homeCell(p, rel - 50)
 }
 
-class MoveResult(
-    val captured: List<IntArray>, // [player, token, relPosBeforeCapture]
-    val reachedHome: Boolean,
-    val playerFinished: Boolean
-)
+/** Power-up tiles used in Power mode. */
+object Pw {
+    const val ROCKET = 0
+    const val SHIELD = 1
+    const val MAGIC = 2
+    const val FIRE = 3
+    const val TNT = 4
+    const val MINE = 5
+    const val ICE = 6
+    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊")
+    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice")
+    val INFO = arrayOf(
+        "jumps 6 squares further",
+        "can't be cut for 3 turns",
+        "pick your next dice number",
+        "burns the nearest enemy ahead",
+        "blasts enemies 2 squares around",
+        "sends your token back home",
+        "freezes your token for a turn"
+    )
+    /** spawn weights (equal for everyone; only the board position is random) */
+    val WEIGHT = intArrayOf(3, 2, 2, 2, 1, 3, 2)
+}
 
-class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Boolean) {
+class MoveResult {
+    val captured = ArrayList<IntArray>()   // [player, token, rel] cut by landing
+    val blasted = ArrayList<IntArray>()    // [player, token, rel] hit by fire / TNT
+    var tile = -1
+    var selfHit = false                    // own token sent home by a mine
+    var selfFrom = -1
+    var frozen = false
+    var shieldBlocked = false
+    var rocketSteps = 0
+    var reachedHome = false
+    var playerFinished = false
+}
+
+class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Boolean, val powerMode: Boolean = false) {
     val pos = Array(4) { IntArray(4) { -1 } }
     var current = types.indexOfFirst { it != PType.OFF }.coerceAtLeast(0)
     var dice = 0
     var sixRun = 0
     val ranking = ArrayList<Int>()
     var over = false
+
+    val kills = IntArray(4)
+    val deaths = IntArray(4)
+    val tiles = HashMap<Int, Int>()        // track index -> power type
+    val shield = Array(4) { IntArray(4) }  // turns of shield left
+    val frozen = Array(4) { IntArray(4) }  // turns frozen left
+    val magic = IntArray(4)                // stored magic dice
 
     fun active(p: Int) = types[p] != PType.OFF
     fun done(p: Int) = pos[p].all { it == Board.FINISH }
@@ -80,34 +116,105 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
 
     fun legalMoves(p: Int, d: Int): List<Int> = (0..3).filter { t ->
         val r = pos[p][t]
-        if (r == -1) d == 6 else r != Board.FINISH && r + d <= Board.FINISH
+        when {
+            r == -1 -> d == 6
+            r == Board.FINISH -> false
+            frozen[p][t] > 0 -> false
+            else -> r + d <= Board.FINISH
+        }
     }
 
-    fun apply(p: Int, t: Int, d: Int): MoveResult {
-        val to = target(p, t, d)
+    private fun sendHome(q: Int, u: Int) {
+        pos[q][u] = -1; shield[q][u] = 0; frozen[q][u] = 0
+    }
+
+    private fun enemiesOn(p: Int, ti: Int): List<IntArray> {
+        val l = ArrayList<IntArray>()
+        for (q in 0..3) {
+            if (q == p || !active(q)) continue
+            for (u in 0..3) {
+                val r = pos[q][u]
+                if (r in 0..50 && Board.trackIndex(q, r) == ti && shield[q][u] == 0) l += intArrayOf(q, u, r)
+            }
+        }
+        return l
+    }
+
+    /** Move token t of p by [steps] (from the yard, any steps value puts it on its start square). */
+    fun apply(p: Int, t: Int, steps: Int): MoveResult {
+        val res = MoveResult()
+        val to = target(p, t, steps)
         pos[p][t] = to
-        val caps = ArrayList<IntArray>()
         if (to <= 50) {
             val ti = Board.trackIndex(p, to)
             if (!isSafe(ti)) {
-                for (q in 0..3) {
-                    if (q == p || !active(q)) continue
-                    for (u in 0..3) {
-                        val r = pos[q][u]
-                        if (r in 0..50 && Board.trackIndex(q, r) == ti) {
-                            caps += intArrayOf(q, u, r)
-                            pos[q][u] = -1
-                        }
-                    }
+                for (v in enemiesOn(p, ti)) { res.captured += v; sendHome(v[0], v[1]) }
+            }
+            if (powerMode) tiles.remove(ti)?.let { ty -> trigger(p, t, ti, ty, res) }
+        }
+        for (v in res.captured + res.blasted) { kills[p]++; deaths[v[0]]++ }
+        if (pos[p][t] == Board.FINISH) res.reachedHome = true
+        if (res.reachedHome && done(p) && p !in ranking) { ranking += p; res.playerFinished = true }
+        return res
+    }
+
+    private fun trigger(p: Int, t: Int, ti: Int, ty: Int, res: MoveResult) {
+        res.tile = ty
+        when (ty) {
+            Pw.ROCKET -> res.rocketSteps = min(6, Board.FINISH - pos[p][t])
+            Pw.SHIELD -> shield[p][t] = 3
+            Pw.MAGIC -> magic[p] = min(3, magic[p] + 1)
+            Pw.FIRE -> {
+                fireTarget(p, ti)?.let { res.blasted += it; sendHome(it[0], it[1]) }
+            }
+            Pw.TNT -> {
+                for (k in -2..2) {
+                    val tk = (ti + k + 52) % 52
+                    if (isSafe(tk)) continue
+                    for (v in enemiesOn(p, tk)) { res.blasted += v; sendHome(v[0], v[1]) }
                 }
             }
+            Pw.MINE -> {
+                if (shield[p][t] > 0) { shield[p][t] = 0; res.shieldBlocked = true }
+                else { res.selfHit = true; res.selfFrom = pos[p][t]; sendHome(p, t); deaths[p]++ }
+            }
+            Pw.ICE -> {
+                if (shield[p][t] > 0) { shield[p][t] = 0; res.shieldBlocked = true }
+                else { frozen[p][t] = 2; res.frozen = true }
+            }
         }
-        val home = to == Board.FINISH
-        var fin = false
-        if (home && done(p) && p !in ranking) {
-            ranking += p; fin = true
+    }
+
+    /** Nearest unshielded enemy 1..6 squares ahead of track square ti. */
+    fun fireTarget(p: Int, ti: Int): IntArray? {
+        for (k in 1..6) {
+            val tk = (ti + k) % 52
+            if (isSafe(tk)) continue
+            val e = enemiesOn(p, tk)
+            if (e.isNotEmpty()) return e.maxByOrNull { it[2] }
         }
-        return MoveResult(caps, home, fin)
+        return null
+    }
+
+    /** Called when a player's new turn begins (not on bonus rolls). */
+    fun beginTurn(p: Int) {
+        for (t in 0..3) {
+            if (shield[p][t] > 0) shield[p][t]--
+            if (frozen[p][t] > 0) frozen[p][t]--
+        }
+    }
+
+    fun spawnTile(rng: SecureRandom): Boolean {
+        val occupied = HashSet<Int>()
+        for (q in 0..3) for (u in 0..3) { val r = pos[q][u]; if (r in 0..50) occupied += Board.trackIndex(q, r) }
+        val free = (0..51).filter { !isSafe(it) && it !in Board.START && it !in Board.STARS && it !in occupied && it !in tiles }
+        if (free.isEmpty()) return false
+        val total = Pw.WEIGHT.sum()
+        var w = rng.nextInt(total)
+        var ty = 0
+        while (w >= Pw.WEIGHT[ty]) { w -= Pw.WEIGHT[ty]; ty++ }
+        tiles[free[rng.nextInt(free.size)]] = ty
+        return true
     }
 
     fun nextPlayer() {
@@ -119,7 +226,6 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         current = n
     }
 
-    /** 0..100 */
     fun progress(p: Int) = pos[p].sumOf { it + 1 } * 100 / (57 * 4)
 
     fun save(): String = listOf(
@@ -129,22 +235,38 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         current.toString(),
         sixRun.toString(),
         pos.joinToString(";") { it.joinToString(",") },
-        ranking.joinToString(",")
+        ranking.joinToString(","),
+        if (powerMode) "1" else "0",
+        tiles.entries.joinToString(",") { "${it.key}:${it.value}" },
+        shield.joinToString(";") { it.joinToString(",") },
+        frozen.joinToString(";") { it.joinToString(",") },
+        magic.joinToString(","),
+        kills.joinToString(","),
+        deaths.joinToString(",")
     ).joinToString("|")
 
     companion object {
+        private fun grid(s: String, into: Array<IntArray>) =
+            s.split(";").forEachIndexed { p, row -> row.split(",").forEachIndexed { t, v -> into[p][t] = v.toInt() } }
+
+        private fun row(s: String, into: IntArray) = s.split(",").forEachIndexed { i, v -> into[i] = v.toInt() }
+
         fun load(s: String?): Game? {
             if (s.isNullOrEmpty()) return null
             return try {
                 val f = s.split("|")
                 val types = f[0].split(",").map { PType.valueOf(it) }.toTypedArray()
-                val g = Game(types, f[1] == "1", f[2] == "1")
+                val power = f.size > 7 && f[7] == "1"
+                val g = Game(types, f[1] == "1", f[2] == "1", power)
                 g.current = f[3].toInt()
                 g.sixRun = f[4].toInt()
-                f[5].split(";").forEachIndexed { p, row ->
-                    row.split(",").forEachIndexed { t, v -> g.pos[p][t] = v.toInt() }
-                }
+                grid(f[5], g.pos)
                 if (f.size > 6) f[6].split(",").filter { it.isNotEmpty() }.forEach { g.ranking += it.toInt() }
+                if (f.size > 13) {
+                    f[8].split(",").filter { it.isNotEmpty() }.forEach { val kv = it.split(":"); g.tiles[kv[0].toInt()] = kv[1].toInt() }
+                    grid(f[9], g.shield); grid(f[10], g.frozen)
+                    row(f[11], g.magic); row(f[12], g.kills); row(f[13], g.deaths)
+                }
                 if (g.remaining().size < 2) null else g
             } catch (e: Exception) {
                 null
@@ -153,7 +275,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     }
 }
 
-/** Computer player: weighs captures, safety, danger and progress. Uses the same dice as everyone. */
+/** Computer player. It gets exactly the same random dice as humans. */
 object Bot {
     private val noise = Random(System.nanoTime())
 
@@ -167,7 +289,23 @@ object Bot {
         return best
     }
 
-    private fun score(g: Game, p: Int, t: Int, d: Int): Double {
+    /** Which number to pick with a Magic Dice, or -1 to save it. */
+    fun magicFace(g: Game, p: Int): Int {
+        var bestF = -1
+        var bestS = -1e9
+        for (f in 1..6) {
+            val ms = g.legalMoves(p, f)
+            if (ms.isEmpty()) continue
+            var s = ms.maxOf { score(g, p, it, f) }
+            if (f == 6) s += 12.0
+            if (s > bestS) { bestS = s; bestF = f }
+        }
+        // only spend it on something good: a capture, getting home, or leaving the yard when stuck
+        val stuck = g.pos[p].all { it == -1 || it == Board.FINISH }
+        return if (bestS >= 55.0 || stuck) bestF else -1
+    }
+
+    fun score(g: Game, p: Int, t: Int, d: Int): Double {
         val from = g.pos[p][t]
         val to = g.target(p, t, d)
         var s = 0.0
@@ -181,13 +319,25 @@ object Bot {
                     if (q == p || !g.active(q)) continue
                     for (u in 0..3) {
                         val r = g.pos[q][u]
-                        if (r in 0..50 && Board.trackIndex(q, r) == ti) s += 55.0 + r * 0.8
+                        if (r in 0..50 && Board.trackIndex(q, r) == ti && g.shield[q][u] == 0) s += 55.0 + r * 0.8
                     }
                 }
             } else s += 14.0
-            s -= danger(g, p, ti) * 26.0
+            if (g.powerMode) {
+                val shielded = g.shield[p][t] > 0
+                when (g.tiles[ti]) {
+                    Pw.ROCKET -> s += 22.0
+                    Pw.SHIELD -> s += 18.0
+                    Pw.MAGIC -> s += 20.0
+                    Pw.FIRE -> s += if (g.fireTarget(p, ti) != null) 50.0 else 5.0
+                    Pw.TNT -> s += 25.0
+                    Pw.MINE -> s -= if (shielded) 5.0 else 40.0 + to * 0.8
+                    Pw.ICE -> s -= if (shielded) 2.0 else 15.0
+                }
+            }
+            if (g.shield[p][t] == 0) s -= danger(g, p, ti) * 26.0
         }
-        if (from in 0..50) {
+        if (from in 0..50 && g.shield[p][t] == 0) {
             val fi = Board.trackIndex(p, from)
             s += danger(g, p, fi) * 22.0 + from * 0.15
         }
@@ -195,7 +345,6 @@ object Bot {
         return s
     }
 
-    /** How many opponent tokens could land on this track square with a single roll. */
     fun danger(g: Game, p: Int, ti: Int): Int {
         if (g.isSafe(ti)) return 0
         var n = 0
@@ -204,10 +353,13 @@ object Bot {
             val rt = (ti - Board.START[q] + 52) % 52
             for (u in 0..3) {
                 val r = g.pos[q][u]
-                if (r in 0..50 && rt <= 50 && rt - r in 1..6) n++
+                if (r in 0..50 && rt <= 50 && rt - r in 1..6 && g.frozen[q][u] == 0) n++
                 if (r == -1 && rt == 0) n++
             }
         }
         return n
     }
+
+    @Suppress("unused")
+    private fun dist(a: Int, b: Int) = abs(a - b)
 }

@@ -3,6 +3,8 @@ package com.dipesh.weludo
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
@@ -26,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 import kotlin.math.sqrt
 
 class MainActivity : Activity(), GameHost, SensorEventListener {
@@ -47,6 +50,10 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var soundOn = true
     private var shakeOn = true
     private var instantRoll = false
+
+    private var updateInfo: Updater.Info? = null
+    private var updateBtn: TextView? = null
+    private var downloading = false
 
     private val dialogTheme = android.R.style.Theme_DeviceDefault_Dialog_Alert
 
@@ -146,6 +153,12 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         })
         col.addView(label("WeLudo · fair random dice", 14f, 0xAAFFFFFF.toInt()))
 
+        val ub = button("", 0xFF00897B.toInt(), 18f) { startUpdate() }
+        ub.visibility = View.GONE
+        col.addView(ub, lp(18))
+        updateBtn = ub
+        updateInfo?.let { showUpdateButton(it) }
+
         val saved = Game.load(prefs.getString("save", null))
         var first: View? = null
         if (saved != null) {
@@ -171,8 +184,11 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             col.addView(row, lp(8))
         }
 
-        val play = button("NEW GAME", 0xFFE65100.toInt(), 22f) { newGame() }
+        val play = button("▶  CLASSIC", 0xFFE65100.toInt(), 22f) { newGame(false) }
         col.addView(play, lp(20))
+        val power = button("⚡  POWER MODE", 0xFF8E24AA.toInt(), 22f) { newGame(true) }
+        col.addView(power, lp(10))
+        col.addView(label("Power tiles: " + (0..6).joinToString("  ") { Pw.ICON[it] }, 13f, 0xBBFFFFFF.toInt()), lp(6))
         if (first == null) first = play
 
         col.addView(label("OPTIONS", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
@@ -188,17 +204,95 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         col.addView(label("MORE", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
         col.addView(button("🎲  Dice fairness stats") { showStats() }, lp(8))
         col.addView(button("📖  How to play") { showHelp() }, lp(8))
+        col.addView(button("⬆  Check for updates") { checkUpdates(true) }, lp(8))
+        col.addView(label("Version ${Updater.currentBuild(this)}", 12f, 0x88FFFFFF.toInt()), lp(10))
 
         setContentView(root)
         immersive()
         first?.requestFocus()
+        if (updateInfo == null) checkUpdates(false)
     }
 
-    private fun newGame() {
+    // ---------- in-game updates ----------
+    private fun showUpdateButton(info: Updater.Info) {
+        updateBtn?.apply { text = "⬆  Update available — tap to install (v${info.build})"; visibility = View.VISIBLE }
+    }
+
+    private fun checkUpdates(manual: Boolean) {
+        if (manual) Toast.makeText(this, "Checking for updates…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val info = Updater.latest()
+                val cur = Updater.currentBuild(this)
+                runOnUiThread {
+                    if (info.build > cur) {
+                        updateInfo = info
+                        showUpdateButton(info)
+                        if (manual) startUpdate()
+                    } else if (manual) {
+                        Toast.makeText(this, "You have the latest version (v$cur)", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                if (manual) runOnUiThread { Toast.makeText(this, "Couldn't check for updates: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun startUpdate() {
+        val info = updateInfo ?: return
+        if (downloading) return
+        if (!Updater.ensureInstallPermission(this)) {
+            Toast.makeText(this, "Allow WeLudo to install updates, then tap Update again", Toast.LENGTH_LONG).show()
+            return
+        }
+        downloading = true
+        val tv = TextView(this).apply { setPadding(dp(24), dp(16), dp(24), dp(8)); textSize = 16f; text = "Downloading v${info.build}…  0%" }
+        val dlg = AlertDialog.Builder(this, dialogTheme).setTitle("Updating WeLudo").setView(tv).setCancelable(false).show()
+        dialog = dlg
+        Thread {
+            try {
+                val f = File(cacheDir, "update.apk")
+                Updater.download(info, f) { pct -> runOnUiThread { tv.text = "Downloading v${info.build}…  $pct%" } }
+                runOnUiThread {
+                    tv.text = "Installing…"
+                    try { Updater.install(this, f) } catch (e: Exception) {
+                        dlg.dismiss(); downloading = false
+                        Toast.makeText(this, "Install failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    dlg.dismiss(); downloading = false
+                    Toast.makeText(this, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action != Updater.ACTION_INSTALL_STATUS) return
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (confirm != null) startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            PackageInstaller.STATUS_SUCCESS -> { dialog?.dismiss(); downloading = false }
+            else -> {
+                dialog?.dismiss(); downloading = false
+                val m = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown error"
+                Toast.makeText(this, "Update not installed: $m", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun newGame(power: Boolean) {
         if (types.count { it != PType.OFF } < 2) {
             Toast.makeText(this, "Pick at least 2 players", Toast.LENGTH_SHORT).show(); return
         }
-        startGame(Game(types.copyOf(), safeStars, threeSixes))
+        startGame(Game(types.copyOf(), safeStars, threeSixes, power))
     }
 
     private fun startGame(g: Game) {
@@ -221,7 +315,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .setItems(arrayOf("▶  Resume", "↻  Restart", "⌂  Main menu")) { _, i ->
                 when (i) {
                     0 -> b.paused = false
-                    1 -> startGame(Game(b.game.types.copyOf(), b.game.safeStars, b.game.threeSixes))
+                    1 -> startGame(Game(b.game.types.copyOf(), b.game.safeStars, b.game.threeSixes, b.game.powerMode))
                     else -> showMenu()
                 }
             }
@@ -234,13 +328,13 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val sb = StringBuilder()
         g.ranking.forEachIndexed { i, p ->
             val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "  " }
-            sb.append("$medal  ${ordinal(i + 1)}   ${PNAMES[p]}${if (g.types[p] == PType.BOT) "  (CPU)" else ""}\n")
+            sb.append("$medal  ${ordinal(i + 1)}   ${PNAMES[p]}${if (g.types[p] == PType.BOT) "  (CPU)" else ""}   ⚔️${g.kills[p]} 💀${g.deaths[p]}\n")
         }
         dialog = AlertDialog.Builder(this, dialogTheme)
             .setTitle("🏆  ${PNAMES[g.ranking.first()]} wins!")
             .setMessage(sb.toString())
             .setCancelable(false)
-            .setPositiveButton("Play again") { _, _ -> startGame(Game(g.types.copyOf(), g.safeStars, g.threeSixes)) }
+            .setPositiveButton("Play again") { _, _ -> startGame(Game(g.types.copyOf(), g.safeStars, g.threeSixes, g.powerMode)) }
             .setNegativeButton("Menu") { _, _ -> showMenu() }
             .show()
     }
@@ -283,18 +377,22 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     }
 
     private fun showHelp() {
-        val msg = """
-            • Roll a 6 to bring a token out of the yard.
-            • Rolling a 6 gives you another roll. Three 6s in a row loses the turn (option).
-            • Landing on an opponent sends it back to its yard — and you roll again.
-            • Star and start squares are safe: no one can be cut there (option).
-            • Get a token home with an exact roll for a bonus roll.
-            • First to bring all 4 tokens home wins; play continues for 2nd and 3rd.
-
-            Controls
-            • Phone/tablet: tap your dice (or shake), then tap a glowing token.
-            • TV remote: OK to roll, ◀ ▶ to pick a token, OK to move, Back to pause.
-        """.trimIndent()
+        val msg = listOf(
+            "• Roll a 6 to bring a token out of the yard.",
+            "• Rolling a 6 gives you another roll. Three 6s in a row loses the turn (option).",
+            "• Landing on an opponent sends it back to its yard — and you roll again.",
+            "• Star and start squares are safe: no one can be cut there (option).",
+            "• Get a token home with an exact roll for a bonus roll.",
+            "• First to bring all 4 tokens home wins; play continues for 2nd and 3rd.",
+            "",
+            "⚡ Power mode — land on a tile to trigger it:",
+            (0..6).joinToString("\n") { "${Pw.ICON[it]}  ${Pw.NAME[it]}: ${Pw.INFO[it]}" },
+            "Tap the 🎲 badge on your box (TV: ▲) to use a saved Magic Dice.",
+            "",
+            "Controls",
+            "• Phone/tablet: tap your dice (or shake), then tap a glowing token.",
+            "• TV remote: OK to roll, ◀ ▶ to pick a token, OK to move, Back to pause.",
+        ).joinToString("\n")
         dialog = AlertDialog.Builder(this, dialogTheme).setTitle("How to play").setMessage(msg).setPositiveButton("OK", null).show()
     }
 

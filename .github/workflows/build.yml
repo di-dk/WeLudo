@@ -21,7 +21,19 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.WELUDO_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/weludo.jks"
+            echo "WELUDO_KEYSTORE=$RUNNER_TEMP/weludo.jks" >> "$GITHUB_ENV"
+          fi
+
       - name: Build release APK
+        env:
+          WELUDO_KEYSTORE_PASSWORD: ${{ secrets.WELUDO_KEYSTORE_PASSWORD }}
+          WELUDO_KEY_ALIAS: weludo
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
@@ -39,6 +51,6 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: WeLudo build ${{ github.run_number }}
-          body: Install WeLudo.apk on phone, tablet or Android TV.
+          body: Install WeLudo.apk on phone, tablet or Android TV. Existing players get this update from the in-game Update button.
           files: WeLudo.apk
           make_latest: true

@@ -27,11 +27,12 @@ class Sound(ctx: Context) {
     var enabled = true
 
     init {
-        val dir = File(ctx.cacheDir, "snd_v2").apply { mkdirs() }
+        val dir = File(ctx.cacheDir, "snd_v3").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
-            "click" to ::click, "turn" to ::turn
+            "click" to ::click, "turn" to ::turn, "land" to ::land, "boom" to ::boom,
+            "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd
         )
         for ((name, gen) in gens) {
             val f = File(dir, "$name.wav")
@@ -160,6 +161,58 @@ class Sound(ctx: Context) {
     private fun turn(): FloatArray {
         val b = buf(0.3)
         addTone(b, 0.0, 0.3, 1046.5, 1046.5, 0.35, 14.0, 0.2)
+        return b
+    }
+
+    private fun land(): FloatArray {
+        val b = buf(0.12)
+        addNoise(b, 0.0, 0.05, 0.7, 90.0)
+        addTone(b, 0.0, 0.1, 220.0, 140.0, 0.7, 40.0, 0.4)
+        return b
+    }
+
+    private fun boom(): FloatArray {
+        val b = buf(0.9)
+        addNoise(b, 0.0, 0.85, 1.0, 5.0)
+        addTone(b, 0.0, 0.7, 120.0, 40.0, 0.9, 5.0, 0.8)
+        return b
+    }
+
+    private fun fire(): FloatArray {
+        val b = buf(0.8)
+        addNoise(b, 0.0, 0.75, 0.7, 3.5)
+        var t = 0.05
+        while (t < 0.7) { addNoise(b, t, 0.02, 0.5, 200.0); t += 0.04 + rnd.nextDouble() * 0.06 }
+        addTone(b, 0.0, 0.5, 300.0, 700.0, 0.3, 4.0)
+        return b
+    }
+
+    private fun power(): FloatArray {
+        val b = buf(0.7)
+        val n = doubleArrayOf(784.0, 987.77, 1174.66, 1567.98)
+        n.forEachIndexed { i, f -> addTone(b, i * 0.06, 0.4, f, f, 0.35, 8.0, 0.2) }
+        addTone(b, 0.25, 0.4, 2349.3, 2349.3, 0.15, 9.0)
+        return b
+    }
+
+    private fun freeze(): FloatArray {
+        val b = buf(0.8)
+        for (i in 0 until 6) addTone(b, i * 0.05, 0.4, 2600.0 - i * 150, 2400.0 - i * 150, 0.2, 10.0)
+        addNoise(b, 0.0, 0.3, 0.2, 10.0)
+        return b
+    }
+
+    private fun rocket(): FloatArray {
+        val b = buf(0.7)
+        addNoise(b, 0.0, 0.65, 0.8, 3.0)
+        addTone(b, 0.0, 0.6, 200.0, 1400.0, 0.5, 3.0, 0.3)
+        return b
+    }
+
+    private fun shieldSnd(): FloatArray {
+        val b = buf(0.6)
+        addTone(b, 0.0, 0.55, 440.0, 880.0, 0.4, 4.0, 0.5)
+        addTone(b, 0.05, 0.5, 660.0, 1320.0, 0.25, 4.0)
         return b
     }
 
