@@ -23,23 +23,25 @@ class Sound(ctx: Context) {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
         ).build()
-    private val ids = HashMap<String, Int>()
+    private val ids = java.util.concurrent.ConcurrentHashMap<String, Int>()
     var enabled = true
 
     // must be declared before init {} — Kotlin initialises properties in order
-    private val sr = 22050
+    private val sr = 44100
     private val rnd = Random(7)
 
     init {
-        val dir = File(ctx.filesDir, "snd_v7").apply { mkdirs() }
+        val dir = File(ctx.filesDir, "snd_v8").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
             "click" to ::click, "turn" to ::turn, "land" to ::land, "boom" to ::boom,
             "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd,
             "collect" to ::collect, "whoosh" to ::whoosh, "fuse" to ::fuse, "start" to ::startJingle,
-            "pop" to ::pop, "slash" to ::slash, "firework" to ::firework, "drop" to ::drop
+            "pop" to ::pop, "slash" to ::slash, "firework" to ::firework, "drop" to ::drop,
+            "tick" to ::tick, "gong" to ::gong, "out" to ::out
         )
+        Thread {   // synthesize off the UI thread so the first launch is not delayed
         for ((name, gen) in gens) {
             val f = File(dir, "$name.wav")
             try {
@@ -48,6 +50,7 @@ class Sound(ctx: Context) {
             } catch (_: Exception) {
             }
         }
+        }.start()
     }
 
     fun play(name: String, rate: Float = 1f, vol: Float = 1f) {
@@ -86,7 +89,7 @@ class Sound(ctx: Context) {
             val idx = s0 + i
             if (idx >= b.size) break
             val t = i.toDouble() / sr
-            lp = lp * 0.55 + (rnd.nextDouble() * 2 - 1) * 0.45
+            lp = lp * 0.76 + (rnd.nextDouble() * 2 - 1) * 0.24
             b[idx] += (amp * lp * exp(-decay * t)).toFloat()
         }
     }
@@ -97,16 +100,19 @@ class Sound(ctx: Context) {
         for (i in 0 until 10) {
             val a = 0.9 - i * 0.06
             addNoise(b, t, 0.03, a, 160.0)
-            addTone(b, t, 0.03, 1700.0 + rnd.nextDouble() * 1500, 1500.0, a * 0.35, 140.0)
+            addTone(b, t, 0.03, 1700.0 + rnd.nextDouble() * 1500, 1500.0, a * 0.3, 140.0)
+            addTone(b, t, 0.06, 380.0 + rnd.nextDouble() * 260, 300.0, a * 0.55, 60.0, 0.5)   // wooden knock
             t += 0.03 + rnd.nextDouble() * 0.025 + i * 0.003
         }
         return b
     }
 
     private fun step(): FloatArray {
-        val b = buf(0.08)
-        addTone(b, 0.0, 0.08, 700.0, 560.0, 0.8, 55.0, 0.3)
-        addNoise(b, 0.0, 0.01, 0.3, 300.0)
+        val b = buf(0.2)   // marimba-like tap
+        addTone(b, 0.0, 0.18, 784.0, 784.0, 0.8, 26.0)
+        addTone(b, 0.0, 0.08, 3136.0, 3136.0, 0.22, 70.0)
+        addTone(b, 0.0, 0.12, 392.0, 392.0, 0.3, 30.0)
+        addNoise(b, 0.0, 0.008, 0.3, 400.0)
         return b
     }
 
@@ -312,7 +318,36 @@ class Sound(ctx: Context) {
         return b
     }
 
-    private fun writeWav(f: File, data: FloatArray) {
+    private fun tick(): FloatArray {
+        val b = buf(0.09)
+        addTone(b, 0.0, 0.08, 1568.0, 1568.0, 0.7, 50.0, 0.2)
+        addNoise(b, 0.0, 0.006, 0.3, 500.0)
+        return b
+    }
+
+    private fun gong(): FloatArray {
+        val b = buf(2.2)
+        for ((f, a) in listOf(98.0 to 0.9, 147.5 to 0.5, 196.0 to 0.6, 263.0 to 0.35, 331.0 to 0.25, 412.0 to 0.18, 587.0 to 0.1))
+            addTone(b, 0.0, 2.1, f, f * 0.995, a, 1.6 + f / 400.0)
+        addNoise(b, 0.0, 0.25, 0.4, 18.0)
+        return b
+    }
+
+    private fun out(): FloatArray {
+        val b = buf(1.0)
+        val n = doubleArrayOf(523.25, 466.16, 392.0, 311.13, 261.63)
+        n.forEachIndexed { i, f -> addTone(b, i * 0.13, 0.5, f, f * 0.97, 0.4, 6.0, 0.6) }
+        addTone(b, 0.52, 0.45, 110.0, 55.0, 0.6, 6.0, 0.5)
+        return b
+    }
+
+    private fun writeWav(f: File, dry: FloatArray) {
+        // light room reverb on everything: a handful of early reflections
+        val taps = intArrayOf(1021, 1637, 2333, 3119, 4201, 5381)
+        val gains = floatArrayOf(0.20f, 0.16f, 0.12f, 0.09f, 0.06f, 0.04f)
+        val data = FloatArray(dry.size + 5400)
+        for (i in dry.indices) data[i] = dry[i]
+        for (k in taps.indices) { val d = taps[k]; val g = gains[k]; for (i in dry.indices) data[i + d] += dry[i] * g }
         var peak = 0.0001f
         for (v in data) peak = maxOf(peak, abs(v))
         val gain = 0.85f / peak
@@ -322,6 +357,8 @@ class Sound(ctx: Context) {
         bb.putInt(sr); bb.putInt(sr * 2); bb.putShort(2); bb.putShort(16)
         bb.put("data".toByteArray()); bb.putInt(data.size * 2)
         for (v in data) bb.putShort((v * gain * 32767).toInt().coerceIn(-32768, 32767).toShort())
-        FileOutputStream(f).use { it.write(bb.array()) }
+        val tmp = File(f.path + ".tmp")
+        FileOutputStream(tmp).use { it.write(bb.array()) }
+        tmp.renameTo(f)
     }
 }

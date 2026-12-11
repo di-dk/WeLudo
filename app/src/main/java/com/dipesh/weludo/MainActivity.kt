@@ -54,6 +54,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var instantRoll = false
     private var lowFx = false
     private var emotesOn = true
+    private var powerAll = false
 
     private val avatarViews = arrayOfNulls<AvatarView>(4)
     private var updateInfo: Updater.Info? = null
@@ -93,6 +94,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         instantRoll = prefs.getBoolean("instant", false)
         lowFx = prefs.getBoolean("lowfx", false)
         emotesOn = prefs.getBoolean("emotes", true)
+        powerAll = prefs.getBoolean("powerAll", false)
     }
 
     private fun saveSettings() {
@@ -215,7 +217,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         var first: View? = null
         val saved = Game.load(prefs.getString("save", null))
         if (saved != null) {
-            val mode = if (saved.powerMode) "Power mode" else "Classic"
+            val mode = saved.label()
             val b = modeCard("▶  CONTINUE", "$mode · resume where you left off", 0xFF2E7D32.toInt()) { startGame(saved) }
             left.addView(b, lp(14)); first = b
         }
@@ -228,6 +230,16 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         modes.addView(classic, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
         modes.addView(power, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         left.addView(modes, lp(8))
+        val modes2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun w1(last: Boolean) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (!last) rightMargin = dp(8) }
+        modes2.addView(modeCard("🏃 QUICK", "2 home wins", 0xFF00897B.toInt()) { newGame(powerAll, Mode.QUICK) }, w1(false))
+        modes2.addView(modeCard("⏱ 5 MIN", "Top score wins", 0xFF1565C0.toInt()) { newGame(powerAll, Mode.TIMED) }, w1(false))
+        modes2.addView(modeCard("☠ DEATH", "Cut = gone", 0xFFC62828.toInt()) { newGame(powerAll, Mode.DEATH) }, w1(true))
+        left.addView(modes2, lp(10))
+        fun pwLabel() = "⚡ Power-ups in Quick / 5 Min / Death: " + (if (powerAll) "On" else "Off")
+        left.addView(button(pwLabel(), 0xFF4A4790.toInt(), 13f) { v ->
+            powerAll = !powerAll; prefs.edit().putBoolean("powerAll", powerAll).apply(); v.text = pwLabel()
+        }, lp(8))
         if (first == null) first = classic
 
         // players card
@@ -501,11 +513,11 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         }
     }
 
-    private fun newGame(power: Boolean) {
+    private fun newGame(power: Boolean, mode: Int = Mode.CLASSIC) {
         if (types.count { it != PType.OFF } < 2) {
             Toast.makeText(this, "Pick at least 2 players", Toast.LENGTH_SHORT).show(); return
         }
-        startGame(Game(types.copyOf(), safeStars, threeSixes, power))
+        startGame(Game(types.copyOf(), safeStars && mode != Mode.DEATH, threeSixes, power, mode))
     }
 
     private fun startGame(g: Game) {
@@ -528,7 +540,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .setItems(arrayOf("▶  Resume", "↻  Restart", "⌂  Main menu")) { _, i ->
                 when (i) {
                     0 -> b.paused = false
-                    1 -> startGame(Game(b.game.types.copyOf(), b.game.safeStars, b.game.threeSixes, b.game.powerMode))
+                    1 -> startGame(b.game.fresh())
                     else -> showMenu()
                 }
             }
@@ -541,13 +553,13 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val sb = StringBuilder()
         g.ranking.forEachIndexed { i, p ->
             val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "  " }
-            sb.append("$medal  ${ordinal(i + 1)}   ${PNAMES[p]}${if (g.types[p] == PType.BOT) "  (CPU)" else ""}   ⚔️${g.kills[p]} 💀${g.deaths[p]}\n")
+            sb.append("$medal  ${ordinal(i + 1)}   ${PNAMES[p]}${if (g.types[p] == PType.BOT) "  (CPU)" else ""}   ⚔️${g.kills[p]} 💀${g.deaths[p]}${if (g.mode == Mode.TIMED) "  ★" + g.score(p) else ""}\n")
         }
         dialog = AlertDialog.Builder(this, dialogTheme)
             .setTitle("🏆  ${PNAMES[g.ranking.first()]} wins!")
             .setMessage(sb.toString())
             .setCancelable(false)
-            .setPositiveButton("Play again") { _, _ -> startGame(Game(g.types.copyOf(), g.safeStars, g.threeSixes, g.powerMode)) }
+            .setPositiveButton("Play again") { _, _ -> startGame(g.fresh()) }
             .setNegativeButton("Menu") { _, _ -> showMenu() }
             .show()
     }
@@ -597,6 +609,11 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "• Star and start squares are safe: no one can be cut there (option).",
             "• Get a token home with an exact roll for a bonus roll.",
             "• First to bring all 4 tokens home wins; play continues for 2nd and 3rd.",
+            "",
+            "Modes",
+            "• Quick: first to get 2 tokens home wins.",
+            "• 5 Minutes: highest score when the clock runs out (squares moved + 15 per cut).",
+            "• Death Match: no safe squares, and a cut token is gone for good.",
             "",
             "⚡ Power mode — land on a tile to trigger it:",
             (0..6).joinToString("\n") { "${Pw.ICON[it]}  ${Pw.NAME[it]}: ${Pw.INFO[it]}" },
