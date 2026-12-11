@@ -29,6 +29,29 @@ object Avatars {
     private val loaded = BooleanArray(4)
 
     private fun file(ctx: Context, p: Int) = File(ctx.filesDir, "avatar_$p.png")
+    private fun libDir(ctx: Context) = File(ctx.filesDir, "avatar_lib").apply { mkdirs() }
+
+    /** Every photo saved so far, newest first. */
+    fun library(ctx: Context): List<File> {
+        val dir = libDir(ctx)
+        val marker = File(dir, ".migrated")
+        if (!marker.exists()) {   // bring in photos set before the library existed
+            try {
+                for (p in 0..3) { val f = file(ctx, p); if (f.exists()) f.copyTo(File(dir, "a_old_$p.png"), overwrite = true) }
+                marker.createNewFile()
+            } catch (_: Exception) {
+            }
+        }
+        return (dir.listFiles()?.filter { it.name.endsWith(".png") } ?: emptyList()).sortedByDescending { it.lastModified() }
+    }
+
+    /** Give player p a photo from the library. */
+    fun use(ctx: Context, p: Int, f: File): Boolean = try {
+        f.copyTo(file(ctx, p), overwrite = true)
+        f.setLastModified(System.currentTimeMillis())
+        loaded[p] = false; cache[p] = null
+        true
+    } catch (e: Exception) { false }
 
     fun get(ctx: Context, p: Int): Bitmap? {
         if (!loaded[p]) {
@@ -64,6 +87,11 @@ object Avatars {
     fun save(ctx: Context, p: Int, round: Bitmap): Boolean = try {
         file(ctx, p).outputStream().use { round.compress(Bitmap.CompressFormat.PNG, 100, it) }
         cache[p] = round; loaded[p] = true
+        try {   // keep a copy so it can be quick-picked later for any player
+            File(libDir(ctx), "a_${System.currentTimeMillis()}.png").outputStream().use { round.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            library(ctx).drop(30).forEach { it.delete() }
+        } catch (_: Exception) {
+        }
         true
     } catch (e: Exception) { false }
 

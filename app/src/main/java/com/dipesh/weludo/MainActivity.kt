@@ -366,7 +366,40 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     }
 
     // ---------- avatars ----------
+    /** Shows saved photos for quick picking; falls through to the photo picker when there are none. */
     private fun pickAvatar(p: Int) {
+        val lib = Avatars.library(this)
+        if (lib.isEmpty()) { launchPicker(p); return }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(4)) }
+        col.addView(label("Tap a saved photo to use it · hold to delete it", 13f, 0xCCFFFFFF.toInt()))
+        var dlg: AlertDialog? = null
+        val per = 4
+        var row = LinearLayout(this)
+        lib.forEachIndexed { i, f ->
+            if (i % per == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; col.addView(row) }
+            val iv = android.widget.ImageView(this)
+            iv.setImageBitmap(android.graphics.BitmapFactory.decodeFile(f.path))
+            iv.setPadding(dp(6), dp(6), dp(6), dp(6))
+            iv.isFocusable = true; iv.isClickable = true
+            iv.setOnFocusChangeListener { v, foc -> v.animate().scaleX(if (foc) 1.2f else 1f).scaleY(if (foc) 1.2f else 1f).setDuration(120).start() }
+            iv.setOnClickListener { sound.play("click"); Avatars.use(this, p, f); avatarViews[p]?.invalidate(); dlg?.dismiss() }
+            iv.setOnLongClickListener { f.delete(); dlg?.dismiss(); pickAvatar(p); true }
+            row.addView(iv, LinearLayout.LayoutParams(0, dp(76), 1f))
+        }
+        val rem = lib.size % per
+        if (rem != 0) repeat(per - rem) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(76), 1f)) }
+        val sv = ScrollView(this); sv.addView(col)
+        dlg = AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Photo for ${PNAMES[p]}")
+            .setView(sv)
+            .setPositiveButton("New photo…") { _, _ -> launchPicker(p) }
+            .setNeutralButton("No photo") { _, _ -> Avatars.clear(this, p); avatarViews[p]?.invalidate() }
+            .setNegativeButton("Cancel", null)
+            .show()
+        dialog = dlg
+    }
+
+    private fun launchPicker(p: Int) {
         // Android 13+: the system photo picker (no permissions needed); older: any gallery / file app
         val i = if (android.os.Build.VERSION.SDK_INT >= 33) Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
         else Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)

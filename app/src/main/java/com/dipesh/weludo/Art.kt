@@ -219,7 +219,7 @@ object Art {
 
     // ---------- dice ----------
     private const val FS = 128
-    private val faceCache = arrayOfNulls<Bitmap>(24)
+    private val faceCache = arrayOfNulls<Bitmap>(30)   // 4 players + the purple Magic Dice (p = 4)
 
     fun face(p: Int, f: Int): Bitmap {
         val i = p * 6 + (f - 1)
@@ -246,7 +246,7 @@ object Art {
             else -> listOf(29f to 24f, 71f to 24f, 29f to 50f, 71f to 50f, 29f to 76f, 71f to 76f)
         }
         val pr = if (face == 1) 15f else 10.5f
-        val pc = if (Palette.isLight(p)) darken(PCOLORS[p], 0.15f) else PCOLORS[p]
+        val pc = if (p >= 4) 0xFF7B1FA2.toInt() else if (Palette.isLight(p)) darken(PCOLORS[p], 0.15f) else PCOLORS[p]
         for ((x, y) in pips) {
             fill.color = 0x40FFFFFF
             c.drawCircle(x, y + 1.6f, pr + 1.2f, fill)
@@ -351,6 +351,108 @@ object Art {
         out.reset()
         for (j in 0 until k - 1) { val q = h[j]; if (j == 0) out.moveTo(xy[q * 2], xy[q * 2 + 1]) else out.lineTo(xy[q * 2], xy[q * 2 + 1]) }
         out.close()
+    }
+
+    // ---------- 3D power objects ----------
+    private val powerCache = HashMap<Int, Bitmap>()
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = Color.WHITE; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+
+    private fun grad(x0: Float, y0: Float, x1: Float, y1: Float, vararg cols: Int) {
+        fill.color = Color.WHITE
+        fill.shader = LinearGradient(x0, y0, x1, y1, cols, null, Shader.TileMode.CLAMP)
+    }
+
+    /** Shaded object for a power-up (rocket, shield, TNT, mine, ice crystal), painted once and cached. */
+    fun powerSprite(type: Int, sizePx: Int): Bitmap {
+        val S = ((max(32, sizePx) + 15) / 16) * 16
+        val key = type * 10000 + S
+        powerCache[key]?.let { return it }
+        val b = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.scale(S / 100f, S / 100f)
+        val P = android.graphics.Path()
+        fill.style = Paint.Style.FILL; fill.shader = null
+        when (type) {
+            Pw.ROCKET -> {
+                fill.color = 0xFFC62828.toInt()
+                P.reset(); P.moveTo(32f, 58f); P.lineTo(12f, 90f); P.lineTo(36f, 80f); P.close(); c.drawPath(P, fill)
+                P.reset(); P.moveTo(68f, 58f); P.lineTo(88f, 90f); P.lineTo(64f, 80f); P.close(); c.drawPath(P, fill)
+                fill.color = 0xFF455A64.toInt(); c.drawRoundRect(40f, 76f, 60f, 88f, 3f, 3f, fill)
+                P.reset(); P.moveTo(50f, 4f); P.quadTo(78f, 30f, 68f, 80f); P.lineTo(32f, 80f); P.quadTo(22f, 30f, 50f, 4f); P.close()
+                grad(26f, 0f, 74f, 0f, Color.WHITE, 0xFFE3E6F0.toInt(), 0xFF8E95AD.toInt()); c.drawPath(P, fill)
+                c.save(); c.clipPath(P)
+                grad(26f, 0f, 74f, 0f, 0xFFFF8A80.toInt(), 0xFFE53935.toInt(), 0xFF8E0000.toInt()); c.drawRect(0f, 0f, 100f, 30f, fill)
+                c.drawRect(0f, 68f, 100f, 74f, fill)
+                c.restore()
+                fill.shader = null
+                fill.color = 0xFF37474F.toInt(); c.drawCircle(50f, 46f, 11f, fill)
+                fill.color = Color.WHITE
+                fill.shader = RadialGradient(46f, 42f, 12f, 0xFFB3E5FC.toInt(), 0xFF0288D1.toInt(), Shader.TileMode.CLAMP)
+                c.drawCircle(50f, 46f, 8f, fill); fill.shader = null
+                fill.color = 0xCCFFFFFF.toInt(); c.drawCircle(46.5f, 42.5f, 2.5f, fill)
+                fill.color = 0xFFB71C1C.toInt(); c.drawRoundRect(47f, 62f, 53f, 90f, 3f, 3f, fill)
+            }
+            Pw.SHIELD -> {
+                P.reset(); P.moveTo(50f, 6f); P.lineTo(86f, 19f); P.lineTo(86f, 48f); P.quadTo(86f, 80f, 50f, 96f); P.quadTo(14f, 80f, 14f, 48f); P.lineTo(14f, 19f); P.close()
+                fill.color = 0xFF004D5A.toInt(); c.save(); c.translate(0f, 3f); c.drawPath(P, fill); c.restore()
+                grad(14f, 6f, 86f, 96f, 0xFFB2F5FF.toInt(), 0xFF00BCD4.toInt(), 0xFF006978.toInt()); c.drawPath(P, fill)
+                fill.shader = null
+                val H = android.graphics.Path()
+                H.moveTo(50f, 6f); H.lineTo(86f, 19f); H.lineTo(86f, 48f); H.quadTo(86f, 80f, 50f, 96f); H.close()
+                fill.color = 0x2A000000; c.drawPath(H, fill)
+                stroke.color = Color.WHITE; stroke.strokeWidth = 4.5f; stroke.strokeJoin = Paint.Join.ROUND; c.drawPath(P, stroke)
+                fill.color = 0xF2FFFFFF.toInt()
+                c.drawRoundRect(44f, 28f, 56f, 72f, 3f, 3f, fill); c.drawRoundRect(30f, 42f, 70f, 54f, 3f, 3f, fill)
+                fill.color = 0x66FFFFFF; c.drawOval(22f, 16f, 46f, 30f, fill)
+            }
+            Pw.TNT -> {
+                for (x in intArrayOf(20, 40, 60)) {
+                    val xf = x.toFloat()
+                    grad(xf, 0f, xf + 20f, 0f, 0xFFFF8A80.toInt(), 0xFFE53935.toInt(), 0xFF8E0000.toInt())
+                    c.drawRoundRect(xf, 26f, xf + 20f, 90f, 6f, 6f, fill)
+                    fill.shader = null
+                    fill.color = 0xFFFFB4AB.toInt(); c.drawOval(xf, 21f, xf + 20f, 32f, fill)
+                    fill.color = 0xFF8E0000.toInt(); c.drawOval(xf + 6f, 24f, xf + 14f, 29f, fill)
+                }
+                grad(0f, 48f, 0f, 68f, 0xFF6D4C41.toInt(), 0xFF3E2723.toInt()); c.drawRect(17f, 48f, 83f, 68f, fill)
+                fill.shader = null
+                label.textSize = 15f; c.drawText("TNT", 50f, 63.5f, label)
+                stroke.color = 0xFF5D4037.toInt(); stroke.strokeWidth = 3f; stroke.strokeCap = Paint.Cap.ROUND
+                P.reset(); P.moveTo(50f, 24f); P.quadTo(55f, 9f, 66f, 8f); c.drawPath(P, stroke)
+            }
+            Pw.MINE -> {
+                fill.color = 0xFF37474F.toInt()
+                for (i in 0 until 8) {
+                    c.save(); c.rotate(i * 45f, 50f, 54f)
+                    P.reset(); P.moveTo(43f, 28f); P.lineTo(50f, 10f); P.lineTo(57f, 28f); P.close(); c.drawPath(P, fill)
+                    c.restore()
+                }
+                fill.color = Color.WHITE
+                fill.shader = RadialGradient(40f, 43f, 38f, intArrayOf(0xFFB0BEC5.toInt(), 0xFF455A64.toInt(), 0xFF111517.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+                c.drawCircle(50f, 54f, 30f, fill); fill.shader = null
+                fill.color = 0x55FFFFFF; c.drawOval(32f, 32f, 48f, 42f, fill)
+                fill.color = 0xFF263238.toInt(); c.drawCircle(50f, 54f, 11f, fill)
+                fill.color = 0xFF7F0000.toInt(); c.drawCircle(50f, 54f, 7.5f, fill)
+            }
+            else -> {   // ice crystal
+                val px = floatArrayOf(50f, 80f, 80f, 50f, 20f, 20f)
+                val py = floatArrayOf(4f, 30f, 70f, 96f, 70f, 30f)
+                val cols = intArrayOf(0xFFB3E5FC.toInt(), 0xFF81D4FA.toInt(), 0xFF4FC3F7.toInt(), 0xFF29B6F6.toInt(), 0xFF81D4FA.toInt(), 0xFFE1F5FE.toInt())
+                for (i in 0 until 6) {
+                    val j = (i + 1) % 6
+                    P.reset(); P.moveTo(px[i], py[i]); P.lineTo(px[j], py[j]); P.lineTo(46f, 46f); P.close()
+                    fill.color = cols[i]; c.drawPath(P, fill)
+                }
+                P.reset(); P.moveTo(px[0], py[0]); for (i in 1 until 6) P.lineTo(px[i], py[i]); P.close()
+                stroke.color = Color.WHITE; stroke.strokeWidth = 3f; stroke.strokeJoin = Paint.Join.ROUND; c.drawPath(P, stroke)
+                stroke.color = 0x99FFFFFF.toInt(); stroke.strokeWidth = 1.5f
+                for (i in 0 until 6) c.drawLine(px[i], py[i], 46f, 46f, stroke)
+                fill.color = 0xAAFFFFFF.toInt(); c.drawOval(28f, 24f, 40f, 44f, fill)
+            }
+        }
+        fill.shader = null
+        powerCache[key] = b
+        return b
     }
 
     // ---------- power tiles ----------
