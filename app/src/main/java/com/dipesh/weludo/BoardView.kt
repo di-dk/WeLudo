@@ -153,8 +153,10 @@ class BoardView(
     private var rollStart = 0L
     private var rollDur = 1L
     private var landTime = 0L
+    private var showFace = 0
+    private var showStart = 0L
 
-    private fun tilt() = M3.mul(M3.rx(M3.rad(24.0)), M3.ry(M3.rad(-28.0)))
+    private fun tilt() = M3.mul(M3.rx(M3.rad(13.0)), M3.ry(M3.rad(-15.0)))
     private fun align(face: Int): FloatArray = when (face) {
         6 -> M3.ry(PI)
         3 -> M3.ry(-PI / 2)
@@ -199,6 +201,8 @@ class BoardView(
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
     private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val pawnSprites = arrayOfNulls<Bitmap>(4)
     private val mtx = Matrix()
     private val v3 = FloatArray(3)
 
@@ -242,8 +246,9 @@ class BoardView(
             magicR[p].set(r.right - s * 0.7f, r.top - s * 0.3f, r.right + s * 0.3f, r.top + s * 0.7f)
         }
         bgShader = RadialGradient(W / 2, H * 0.45f, max(W, H) * 0.8f,
-            intArrayOf(0xFF6B70F0.toInt(), 0xFF4A4FCF.toInt(), 0xFF2C2F8A.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(0xFF7C6BFF.toInt(), 0xFF4B3FD6.toInt(), 0xFF24127A.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         buildCache()
+        buildPawnSprites()
     }
 
     // ---------- geometry ----------
@@ -323,7 +328,7 @@ class BoardView(
         picking = false
         val d = forced ?: (rng.nextInt(6) + 1)
         val ms = if (instantRoll) 180L else 950L
-        diceFinal = M3.mul(tilt(), M3.mul(M3.rz(vis.nextInt(4) * PI / 2), align(d)))
+        diceFinal = M3.mul(tilt(), align(d))
         val ax = floatArrayOf(vis.nextFloat() - 0.5f, vis.nextFloat() - 0.5f, vis.nextFloat() - 0.5f)
         val len = sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]).coerceAtLeast(0.01f)
         spinAxis = floatArrayOf(ax[0] / len, ax[1] / len, ax[2] / len)
@@ -339,6 +344,7 @@ class BoardView(
         game.dice = d
         diceRot = diceFinal
         landTime = now()
+        showFace = d; showStart = landTime
         sound.play("land", 1f, 0.8f)
         host.onRoll(d)
         if (d == 6) {
@@ -701,10 +707,13 @@ class BoardView(
         fun rc(c0: Float, r0: Float, c1: Float, r1: Float) = RectF(c0 * s, r0 * s, c1 * s, r1 * s)
 
         // frame
-        fill.shader = LinearGradient(0f, -s * 0.4f, 0f, 15.4f * s, 0xFFA7AAFF.toInt(), 0xFF7276E8.toInt(), Shader.TileMode.CLAMP)
-        c.drawRoundRect(rc(-0.35f, -0.35f, 15.35f, 15.35f), s * 0.7f, s * 0.7f, fill)
+        fill.shader = android.graphics.SweepGradient(7.5f * s, 7.5f * s,
+            intArrayOf(PCOLORS[1], PCOLORS[2], PCOLORS[3], PCOLORS[0], PCOLORS[1]), floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f))
+        c.drawRoundRect(rc(-0.38f, -0.38f, 15.38f, 15.38f), s * 0.75f, s * 0.75f, fill)
         fill.shader = null
-        fill.color = 0xFFEDEEF7.toInt()
+        fill.color = Color.WHITE
+        c.drawRoundRect(rc(-0.16f, -0.16f, 15.16f, 15.16f), s * 0.5f, s * 0.5f, fill)
+        fill.color = 0xFFF3F0FF.toInt()
         c.drawRoundRect(rc(0f, 0f, 15f, 15f), s * 0.35f, s * 0.35f, fill)
 
         // track cells (3D tiles)
@@ -716,7 +725,16 @@ class BoardView(
             c.drawRoundRect(r.left, r.top, r.right, r.bottom - s * 0.05f, s * 0.12f, s * 0.12f, fill)
             fill.shader = null
         }
-        for (i in 0..51) { val cc = Board.TRACK[i]; tile(cc[0], cc[1], Color.WHITE) }
+        for (i in 0..51) {
+            val cc = Board.TRACK[i]
+            val arm = when {
+                cc[1] in 6..8 && cc[0] < 6 -> 0
+                cc[0] in 6..8 && cc[1] < 6 -> 1
+                cc[1] in 6..8 && cc[0] > 8 -> 2
+                else -> 3
+            }
+            tile(cc[0], cc[1], lighten(PCOLORS[arm], 0.84f))
+        }
         for (pl in 0..3) {
             for (k in 1..5) { val cc = Board.homeCell(pl, k); tile(cc[0], cc[1], PCOLORS[pl]) }
             val sc = Board.TRACK[Board.START[pl]]; tile(sc[0], sc[1], PCOLORS[pl])
@@ -736,7 +754,9 @@ class BoardView(
                 moveTo(R.left + R.width() * 0.55f, R.top); lineTo(R.left + R.width() * 0.8f, R.top)
                 lineTo(R.left + R.width() * 0.3f, R.bottom); lineTo(R.left + R.width() * 0.05f, R.bottom); close()
             }
-            fill.color = 0x1FFFFFFF; c.drawPath(sheen, fill)
+            fill.color = 0x26FFFFFF; c.drawPath(sheen, fill)
+            fill.color = 0x14FFFFFF
+            for (dy in 0..5) for (dx in 0..5) if ((dx + dy) % 2 == 0) c.drawCircle(R.left + (dx + 0.5f) * s, R.top + (dy + 0.5f) * s, s * 0.12f, fill)
             c.restore()
             val inner = rc(o[0] + 1.2f, o[1] + 1.2f, o[0] + 4.8f, o[1] + 4.8f)
             fill.color = darken(PCOLORS[pl], 0.12f)
@@ -818,7 +838,7 @@ class BoardView(
 
         fill.color = 0x55000000
         c.drawRoundRect(bx - cs * 0.2f, by + cs * 0.1f, bx + bs + cs * 0.4f, by + bs + cs * 0.75f, cs * 0.8f, cs * 0.8f, fill)
-        cache?.let { c.drawBitmap(it, bx - (cs * 0.5f).toInt(), by - (cs * 0.5f).toInt(), fill) }
+        cache?.let { c.drawBitmap(it, bx - (cs * 0.5f).toInt(), by - (cs * 0.5f).toInt(), bmpPaint) }
 
         drawYardOverlays(c, pulse)
         drawTiles(c, n, pulse)
@@ -826,6 +846,7 @@ class BoardView(
         drawParticles(c, dt)
         drawRings(c, n)
         drawPopups(c, n)
+        drawCenterResult(c, n)
         c.restore()
 
         for (p in 0..3) drawBox(c, p, n, pulse)
@@ -1029,36 +1050,72 @@ class BoardView(
         }
     }
 
-    /** A glossy 3D pawn standing on [ground]. */
+    /** Pawn silhouette radius at height y (0 = base, 1 = top), in units of pawn height. */
+    private fun pawnR(y: Float): Float {
+        var r = 0f
+        if (y in 0f..0.13f) { val e = min(y, 0.13f - y); r = max(r, 0.40f + min(0.02f, e * 0.6f) - (if (e < 0.03f) (0.03f - e) * 0.9f else 0f)) }
+        if (y in 0.11f..0.24f) { val t = (y - 0.11f) / 0.13f; r = max(r, 0.36f - 0.2f * t * t + 0.0f) }
+        if (y in 0.2f..0.64f) { val t = (y - 0.2f) / 0.44f; r = max(r, 0.12f + 0.16f * (1 - t) * (1 - t)) }
+        if (y in 0.6f..0.69f) { val t = (y - 0.645f) / 0.045f; r = max(r, 0.2f * sqrt(max(0f, 1 - t * t))) }
+        val hc = 0.835f; val hr = 0.165f
+        if (y in hc - hr..hc + hr) r = max(r, sqrt(max(0f, hr * hr - (y - hc) * (y - hc))))
+        return r
+    }
+
+    /** Pre-renders a lit, glossy 3D pawn for each colour (per-pixel shading of a lathe shape). */
+    private fun buildPawnSprites() {
+        val H = max(48, (cs * 2.2f).toInt())
+        val W = (H * 0.9f).toInt()
+        val lx = -0.45f; val ly = 0.62f; val lz = 0.64f
+        val hx = lx; val hy = ly; val hz = lz + 1f
+        val hl = sqrt(hx * hx + hy * hy + hz * hz)
+        for (p in 0..3) {
+            pawnSprites[p]?.recycle()
+            val px = IntArray(W * H)
+            val base = PCOLORS[p]
+            val br = Color.red(base) / 255f; val bg = Color.green(base) / 255f; val bb = Color.blue(base) / 255f
+            for (j in 0 until H) {
+                val y = 1f - (j + 0.5f) / H
+                val R = pawnR(y)
+                if (R <= 0f) continue
+                val e = 1f / H
+                val dR = (pawnR(min(1f, y + e)) - pawnR(max(0f, y - e))) / (2 * e)
+                for (i in 0 until W) {
+                    val x = ((i + 0.5f) - W / 2f) / H
+                    val edge = (R - abs(x)) * H
+                    if (edge <= -0.5f) continue
+                    val cov = (edge + 0.5f).coerceIn(0f, 1f)
+                    val xc = x.coerceIn(-R, R)
+                    val z = sqrt(max(0f, R * R - xc * xc))
+                    var nx = xc; var ny = R * dR; var nz = z
+                    val nl = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+                    nx /= nl; ny /= nl; nz /= nl
+                    val diff = max(0f, nx * lx + ny * ly + nz * lz)
+                    val spec = max(0f, (nx * hx + ny * hy + nz * hz) / hl).pow(40f) * 0.9f
+                    val rim = (1f - nz).pow(3f) * 0.25f
+                    val ao = if (y < 0.05f) 0.75f + y * 5f else 1f
+                    val k = (0.38f + 0.75f * diff) * ao
+                    val rr = (br * k + spec + rim * 0.6f).coerceIn(0f, 1f)
+                    val gg = (bg * k + spec + rim * 0.6f).coerceIn(0f, 1f)
+                    val bl = (bb * k + spec + rim * 0.8f).coerceIn(0f, 1f)
+                    px[j * W + i] = Color.argb((cov * 255).toInt(), (rr * 255).toInt(), (gg * 255).toInt(), (bl * 255).toInt())
+                }
+            }
+            pawnSprites[p] = Bitmap.createBitmap(px, W, H, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    /** A shaded 3D pawn standing on [ground]. */
     private fun drawPawn(c: Canvas, x: Float, ground: Float, r: Float, p: Int, lift: Float) {
-        val col = PCOLORS[p]
         val sh = 1f - min(0.5f, lift / (cs * 2.5f))
         fill.shader = null
-        fill.color = withAlpha(0xFF000000.toInt(), (90 * sh).toInt())
-        c.drawOval(x - r * 0.85f * sh, ground - r * 0.3f * sh, x + r * 0.85f * sh, ground + r * 0.3f * sh, fill)
+        fill.color = withAlpha(0xFF000000.toInt(), (100 * sh).toInt())
+        c.drawOval(x - r * 0.85f * sh, ground - r * 0.28f * sh, x + r * 0.85f * sh, ground + r * 0.28f * sh, fill)
         val b = ground - lift
-        fill.shader = LinearGradient(x - r, 0f, x + r, 0f, intArrayOf(lighten(col, 0.2f), col, PDARK[p]), null, Shader.TileMode.CLAMP)
-        c.drawOval(x - r * 0.8f, b - r * 0.42f, x + r * 0.8f, b + r * 0.2f, fill)
-        fill.shader = null
-        fill.color = lighten(col, 0.15f)
-        c.drawOval(x - r * 0.72f, b - r * 0.5f, x + r * 0.72f, b - r * 0.12f, fill)
-        val body = Path().apply {
-            moveTo(x - r * 0.56f, b - r * 0.3f)
-            quadTo(x - r * 0.18f, b - r * 0.62f, x - r * 0.2f, b - r * 1.25f)
-            lineTo(x + r * 0.2f, b - r * 1.25f)
-            quadTo(x + r * 0.18f, b - r * 0.62f, x + r * 0.56f, b - r * 0.3f)
-            close()
-        }
-        fill.shader = LinearGradient(x - r * 0.6f, 0f, x + r * 0.6f, 0f, intArrayOf(lighten(col, 0.45f), col, PDARK[p]), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        c.drawPath(body, fill)
-        fill.shader = LinearGradient(x - r * 0.4f, 0f, x + r * 0.4f, 0f, lighten(col, 0.3f), PDARK[p], Shader.TileMode.CLAMP)
-        c.drawOval(x - r * 0.38f, b - r * 1.36f, x + r * 0.38f, b - r * 1.12f, fill)
-        val hy = b - r * 1.62f
-        fill.shader = RadialGradient(x - r * 0.16f, hy - r * 0.18f, r * 0.62f, intArrayOf(lighten(col, 0.6f), col, PDARK[p]), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(x, hy, r * 0.46f, fill)
-        fill.shader = null
-        fill.color = 0xCCFFFFFF.toInt()
-        c.drawOval(x - r * 0.28f, hy - r * 0.34f, x - r * 0.06f, hy - r * 0.18f, fill)
+        val spr = pawnSprites[p] ?: return
+        val h = r * 2.3f
+        val w = h * spr.width / spr.height
+        c.drawBitmap(spr, null, RectF(x - w / 2, b - h + r * 0.12f, x + w / 2, b + r * 0.12f), bmpPaint)
     }
 
     // ---------- 3D dice ----------
@@ -1112,26 +1169,30 @@ class BoardView(
     /** One dice face in a 100x100 local square. */
     private fun drawFace(c: Canvas, face: Int, p: Int) {
         fill.shader = null
-        fill.color = 0xFFC9CCDA.toInt()
+        fill.color = 0xFFDADCE8.toInt()
         c.drawRect(0f, 0f, 100f, 100f, fill)
-        fill.shader = LinearGradient(0f, 0f, 100f, 100f, Color.WHITE, 0xFFE9EBF4.toInt(), Shader.TileMode.CLAMP)
-        c.drawRoundRect(3f, 3f, 97f, 97f, 18f, 18f, fill)
+        fill.shader = RadialGradient(35f, 30f, 90f, Color.WHITE, 0xFFEFF0F7.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(2f, 2f, 98f, 98f, 30f, 30f, fill)
         fill.shader = null
         val pips = when (face) {
             1 -> listOf(50f to 50f)
-            2 -> listOf(27f to 27f, 73f to 73f)
+            2 -> listOf(28f to 28f, 72f to 72f)
             3 -> listOf(27f to 27f, 50f to 50f, 73f to 73f)
-            4 -> listOf(27f to 27f, 73f to 27f, 27f to 73f, 73f to 73f)
+            4 -> listOf(28f to 28f, 72f to 28f, 28f to 72f, 72f to 72f)
             5 -> listOf(27f to 27f, 73f to 27f, 50f to 50f, 27f to 73f, 73f to 73f)
-            else -> listOf(28f to 24f, 72f to 24f, 28f to 50f, 72f to 50f, 28f to 76f, 72f to 76f)
+            else -> listOf(29f to 24f, 71f to 24f, 29f to 50f, 71f to 50f, 29f to 76f, 71f to 76f)
         }
-        val pr = if (face == 1) 13f else 9f
-        val pc = if (p == 2) 0xFFC77700.toInt() else PDARK[p]
+        val pr = if (face == 1) 15f else 10.5f
+        val pc = if (p == 2) 0xFFE09000.toInt() else PCOLORS[p]
         for ((x, y) in pips) {
-            fill.color = 0x33FFFFFF
-            c.drawCircle(x, y + 1.5f, pr, fill)
-            fill.shader = RadialGradient(x + pr * 0.3f, y + pr * 0.3f, pr * 1.2f, pc, darken(pc, 0.4f), Shader.TileMode.CLAMP)
+            // recessed, perfectly round pip: dark rim, coloured bowl, light lower edge
+            fill.color = 0x40FFFFFF
+            c.drawCircle(x, y + 1.6f, pr + 1.2f, fill)
+            fill.color = darken(pc, 0.45f)
             c.drawCircle(x, y, pr, fill)
+            fill.shader = RadialGradient(x + pr * 0.25f, y + pr * 0.35f, pr * 1.05f,
+                intArrayOf(lighten(pc, 0.15f), pc, darken(pc, 0.35f)), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(x, y + pr * 0.08f, pr * 0.86f, fill)
             fill.shader = null
         }
     }
@@ -1161,7 +1222,7 @@ class BoardView(
         }
 
         if (cur) {
-            val h = B * 0.27f
+            val h = B * 0.31f
             var R = diceRot
             var jump = 0f
             var scale = 1f
@@ -1180,6 +1241,17 @@ class BoardView(
                 if (since < 260) scale = 1f + 0.15f * sin(since / 260f * PI).toFloat()
             }
             drawDice3D(c, r.centerX(), r.centerY() - B * 0.02f, h * scale, R, p, jump)
+            if ((phase == Phase.CHOOSE || phase == Phase.MOVING || phase == Phase.BUSY) && game.dice in 1..6) {
+                val since = n - landTime
+                val pop = if (since < 300) 0.5f + 0.5f * (since / 300f) + 0.2f * sin(since / 300f * PI).toFloat() else 1f
+                val br = B * 0.2f * pop
+                val bxp = r.right - B * 0.05f; val byp = r.bottom - B * 0.05f
+                fill.color = 0x55000000; c.drawCircle(bxp, byp + B * 0.03f, br, fill)
+                fill.color = PCOLORS[p]; c.drawCircle(bxp, byp, br, fill)
+                stroke.color = Color.WHITE; stroke.strokeWidth = B * 0.035f; c.drawCircle(bxp, byp, br, stroke)
+                text.textSize = br * 1.25f; text.color = if (p == 2) 0xFF3A2A00.toInt() else Color.WHITE
+                c.drawText("${game.dice}", bxp, byp + br * 0.45f, text)
+            }
         } else {
             val cx = r.centerX(); val cy = r.centerY()
             fill.shader = RadialGradient(cx - B * 0.1f, cy - B * 0.12f, B * 0.42f, Color.WHITE, 0xFFE3E4F5.toInt(), Shader.TileMode.CLAMP)
@@ -1345,6 +1417,35 @@ class BoardView(
         }
     }
 
+    /** Big dice face in the middle of the board so everyone sees the roll. */
+    private fun drawCenterResult(c: Canvas, n: Long) {
+        if (showFace !in 1..6) return
+        val el = n - showStart
+        val dur = 1300L
+        if (el > dur) return
+        val pop = when {
+            el < 160 -> 0.3f + 0.85f * (el / 160f)
+            el < 300 -> 1.15f - 0.15f * ((el - 160) / 140f)
+            else -> 1f
+        }
+        val alpha = if (el > dur - 300) (dur - el) / 300f else 1f
+        val size = cs * 2.4f * pop
+        val cx = bx + bs / 2; val cy = by + bs / 2
+        val p = game.current
+        c.saveLayerAlpha(cx - size, cy - size, cx + size, cy + size, (255 * alpha).toInt())
+        fill.color = withAlpha(PCOLORS[p], 110)
+        c.drawCircle(cx, cy, size * 0.85f, fill)
+        fill.color = 0x55000000
+        c.drawRoundRect(cx - size / 2, cy - size / 2 + size * 0.07f, cx + size / 2, cy + size / 2 + size * 0.07f, size * 0.18f, size * 0.18f, fill)
+        c.save()
+        c.translate(cx - size / 2, cy - size / 2); c.scale(size / 100f, size / 100f)
+        drawFace(c, showFace, p)
+        c.restore()
+        stroke.color = PCOLORS[p]; stroke.strokeWidth = size * 0.05f
+        c.drawRoundRect(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2, size * 0.28f, size * 0.28f, stroke)
+        c.restore()
+    }
+
     private fun drawMessage(c: Canvas, n: Long) {
         val m = msg ?: return
         val el = n - msgStart
@@ -1355,7 +1456,7 @@ class BoardView(
         val pop = if (el < 200) 0.6f + 0.4f * (el / 200f) + 0.12f * sin(el / 200f * PI).toFloat() else 1f
         text.textSize = cs * 0.8f
         val tw = text.measureText(m)
-        val cx = bx + bs / 2; val cy = by + bs / 2
+        val cx = bx + bs / 2; val cy = by + bs / 2 + cs * 2.6f
         c.save(); c.scale(pop, pop, cx, cy)
         val pw = min(tw / 2 + cs * 0.8f, bs * 0.48f); val ph = cs * 0.85f
         if (tw / 2 + cs * 0.8f > pw) text.textSize *= (pw - cs * 0.8f) / (tw / 2)
