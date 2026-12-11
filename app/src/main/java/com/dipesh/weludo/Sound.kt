@@ -1,0 +1,178 @@
+package com.dipesh.weludo
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.SoundPool
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.random.Random
+
+/** All game sounds are synthesized on first launch (no audio assets needed). */
+class Sound(ctx: Context) {
+    private val pool: SoundPool = SoundPool.Builder()
+        .setMaxStreams(8)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        ).build()
+    private val ids = HashMap<String, Int>()
+    var enabled = true
+
+    init {
+        val dir = File(ctx.cacheDir, "snd_v2").apply { mkdirs() }
+        val gens: Map<String, () -> FloatArray> = mapOf(
+            "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
+            "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
+            "click" to ::click, "turn" to ::turn
+        )
+        for ((name, gen) in gens) {
+            val f = File(dir, "$name.wav")
+            try {
+                if (!f.exists()) writeWav(f, gen())
+                ids[name] = pool.load(f.path, 1)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun play(name: String, rate: Float = 1f, vol: Float = 1f) {
+        if (!enabled) return
+        val id = ids[name] ?: return
+        pool.play(id, vol, vol, 1, 0, rate.coerceIn(0.5f, 2f))
+    }
+
+    fun release() = pool.release()
+
+    // ---------- synthesis ----------
+    private val sr = 22050
+    private val rnd = Random(7)
+
+    private fun buf(sec: Double) = FloatArray((sec * sr).toInt())
+
+    private fun addTone(b: FloatArray, at: Double, dur: Double, f0: Double, f1: Double, amp: Double, decay: Double, harm: Double = 0.0) {
+        val s0 = (at * sr).toInt()
+        val n = (dur * sr).toInt()
+        var ph = 0.0
+        for (i in 0 until n) {
+            val idx = s0 + i
+            if (idx >= b.size) break
+            val t = i.toDouble() / sr
+            val f = f0 + (f1 - f0) * (i.toDouble() / n)
+            ph += 2 * PI * f / sr
+            val attack = (i / (0.004 * sr)).coerceAtMost(1.0)
+            val env = attack * exp(-decay * t)
+            b[idx] += (amp * env * (sin(ph) + harm * sin(2 * ph) + harm * 0.5 * sin(3 * ph))).toFloat()
+        }
+    }
+
+    private fun addNoise(b: FloatArray, at: Double, dur: Double, amp: Double, decay: Double) {
+        val s0 = (at * sr).toInt()
+        val n = (dur * sr).toInt()
+        var lp = 0.0
+        for (i in 0 until n) {
+            val idx = s0 + i
+            if (idx >= b.size) break
+            val t = i.toDouble() / sr
+            lp = lp * 0.55 + (rnd.nextDouble() * 2 - 1) * 0.45
+            b[idx] += (amp * lp * exp(-decay * t)).toFloat()
+        }
+    }
+
+    private fun dice(): FloatArray {
+        val b = buf(0.5)
+        var t = 0.01
+        for (i in 0 until 10) {
+            val a = 0.9 - i * 0.06
+            addNoise(b, t, 0.03, a, 160.0)
+            addTone(b, t, 0.03, 1700.0 + rnd.nextDouble() * 1500, 1500.0, a * 0.35, 140.0)
+            t += 0.03 + rnd.nextDouble() * 0.025 + i * 0.003
+        }
+        return b
+    }
+
+    private fun step(): FloatArray {
+        val b = buf(0.08)
+        addTone(b, 0.0, 0.08, 700.0, 560.0, 0.8, 55.0, 0.3)
+        addNoise(b, 0.0, 0.01, 0.3, 300.0)
+        return b
+    }
+
+    private fun enter(): FloatArray {
+        val b = buf(0.22)
+        addTone(b, 0.0, 0.2, 320.0, 980.0, 0.8, 9.0, 0.2)
+        return b
+    }
+
+    private fun capture(): FloatArray {
+        val b = buf(0.55)
+        addTone(b, 0.0, 0.5, 950.0, 110.0, 0.8, 4.5, 0.6)
+        addNoise(b, 0.0, 0.12, 0.5, 30.0)
+        return b
+    }
+
+    private fun home(): FloatArray {
+        val b = buf(0.9)
+        val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.5)
+        notes.forEachIndexed { i, f -> addTone(b, i * 0.09, 0.6, f, f, 0.45, 6.0, 0.4) }
+        return b
+    }
+
+    private fun six(): FloatArray {
+        val b = buf(0.4)
+        addTone(b, 0.0, 0.3, 987.77, 987.77, 0.5, 10.0, 0.3)
+        addTone(b, 0.08, 0.3, 1318.5, 1318.5, 0.5, 10.0, 0.3)
+        return b
+    }
+
+    private fun win(): FloatArray {
+        val b = buf(1.8)
+        val n = doubleArrayOf(523.25, 523.25, 523.25, 659.25, 783.99, 1046.5)
+        val at = doubleArrayOf(0.0, 0.12, 0.24, 0.36, 0.6, 0.84)
+        val du = doubleArrayOf(0.12, 0.12, 0.12, 0.25, 0.25, 0.9)
+        for (i in n.indices) {
+            addTone(b, at[i], du[i] + 0.2, n[i], n[i], 0.4, 3.0, 0.5)
+            addTone(b, at[i], du[i] + 0.2, n[i] * 1.5, n[i] * 1.5, 0.12, 4.0)
+        }
+        return b
+    }
+
+    private fun bust(): FloatArray {
+        val b = buf(0.6)
+        addTone(b, 0.0, 0.25, 330.0, 300.0, 0.5, 5.0, 0.7)
+        addTone(b, 0.22, 0.35, 250.0, 180.0, 0.5, 5.0, 0.7)
+        return b
+    }
+
+    private fun click(): FloatArray {
+        val b = buf(0.04)
+        addTone(b, 0.0, 0.04, 1400.0, 1100.0, 0.6, 90.0)
+        return b
+    }
+
+    private fun turn(): FloatArray {
+        val b = buf(0.3)
+        addTone(b, 0.0, 0.3, 1046.5, 1046.5, 0.35, 14.0, 0.2)
+        return b
+    }
+
+    private fun writeWav(f: File, data: FloatArray) {
+        var peak = 0.0001f
+        for (v in data) peak = maxOf(peak, abs(v))
+        val gain = 0.85f / peak
+        val bb = ByteBuffer.allocate(44 + data.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray()); bb.putInt(36 + data.size * 2); bb.put("WAVE".toByteArray())
+        bb.put("fmt ".toByteArray()); bb.putInt(16); bb.putShort(1); bb.putShort(1)
+        bb.putInt(sr); bb.putInt(sr * 2); bb.putShort(2); bb.putShort(16)
+        bb.put("data".toByteArray()); bb.putInt(data.size * 2)
+        for (v in data) bb.putShort((v * gain * 32767).toInt().coerceIn(-32768, 32767).toShort())
+        FileOutputStream(f).use { it.write(bb.array()) }
+    }
+}

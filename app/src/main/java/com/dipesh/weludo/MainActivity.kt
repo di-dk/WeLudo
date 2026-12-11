@@ -1,0 +1,348 @@
+package com.dipesh.weludo
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Bundle
+import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.sqrt
+
+class MainActivity : Activity(), GameHost, SensorEventListener {
+
+    private lateinit var prefs: SharedPreferences
+    private lateinit var sound: Sound
+    private var board: BoardView? = null
+    private var dialog: AlertDialog? = null
+    private var sensors: SensorManager? = null
+    private var lastShake = 0L
+
+    private val types = arrayOf(PType.HUMAN, PType.BOT, PType.BOT, PType.BOT)
+    private val speedNames = arrayOf("Slow", "Normal", "Fast", "Turbo")
+    private val speedVals = floatArrayOf(1.5f, 1f, 0.6f, 0.35f)
+    private var speedIdx = 1
+    private var safeStars = true
+    private var threeSixes = true
+    private var autoMove = true
+    private var soundOn = true
+    private var shakeOn = true
+    private var instantRoll = false
+
+    private val dialogTheme = android.R.style.Theme_DeviceDefault_Dialog_Alert
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        prefs = getSharedPreferences("weludo", Context.MODE_PRIVATE)
+        loadSettings()
+        sound = Sound(this)
+        sound.enabled = soundOn
+        sensors = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        showMenu()
+    }
+
+    // ---------- settings ----------
+    private fun loadSettings() {
+        prefs.getString("types", null)?.split(",")?.forEachIndexed { i, s ->
+            if (i < 4) runCatching { types[i] = PType.valueOf(s) }
+        }
+        speedIdx = prefs.getInt("speed", 1).coerceIn(0, 3)
+        safeStars = prefs.getBoolean("safe", true)
+        threeSixes = prefs.getBoolean("three", true)
+        autoMove = prefs.getBoolean("auto", true)
+        soundOn = prefs.getBoolean("sound", true)
+        shakeOn = prefs.getBoolean("shake", true)
+        instantRoll = prefs.getBoolean("instant", false)
+    }
+
+    private fun saveSettings() {
+        prefs.edit()
+            .putString("types", types.joinToString(",") { it.name })
+            .putInt("speed", speedIdx).putBoolean("safe", safeStars).putBoolean("three", threeSixes)
+            .putBoolean("auto", autoMove).putBoolean("sound", soundOn).putBoolean("shake", shakeOn)
+            .putBoolean("instant", instantRoll)
+            .apply()
+    }
+
+    // ---------- UI helpers ----------
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun bg(color: Int): StateListDrawable {
+        fun gd(fill: Int, stroke: Int, sw: Int) = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat(); setColor(fill); setStroke(sw, stroke)
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), gd(lighten(color, 0.25f), Color.WHITE, dp(3)))
+            addState(intArrayOf(android.R.attr.state_pressed), gd(lighten(color, 0.2f), 0, 0))
+            addState(intArrayOf(), gd(color, 0x33FFFFFF, dp(1)))
+        }
+    }
+
+    private fun button(label: String, color: Int = 0xFF2A3157.toInt(), size: Float = 17f, onClick: (TextView) -> Unit): TextView {
+        val tv = TextView(this)
+        tv.text = label
+        tv.setTextColor(Color.WHITE)
+        tv.textSize = size
+        tv.typeface = Typeface.DEFAULT_BOLD
+        tv.gravity = Gravity.CENTER
+        tv.setPadding(dp(16), dp(13), dp(16), dp(13))
+        tv.background = bg(color)
+        tv.isFocusable = true
+        tv.isClickable = true
+        tv.setOnClickListener { sound.play("click"); onClick(tv) }
+        tv.setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.04f else 1f).scaleY(if (f) 1.04f else 1f).setDuration(120).start() }
+        return tv
+    }
+
+    private fun lp(top: Int = 10) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
+
+    private fun label(s: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); gravity = Gravity.CENTER
+    }
+
+    private fun typeLabel(t: PType) = when (t) { PType.HUMAN -> "🙂  Player"; PType.BOT -> "🤖  Computer"; PType.OFF -> "—  None" }
+
+    // ---------- menu ----------
+    private fun showMenu() {
+        board?.dispose()
+        board = null
+        dialog?.dismiss()
+        val root = FrameLayout(this)
+        root.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF2A3166.toInt(), 0xFF141833.toInt(), 0xFF0A0C1C.toInt()))
+        val scroll = ScrollView(this)
+        scroll.isFillViewport = true
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(20), dp(28), dp(20), dp(28))
+        val width = minOf(resources.displayMetrics.widthPixels, dp(560))
+        scroll.addView(col, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+
+        val title = SpannableStringBuilder("LUDO")
+        for (i in 0..3) title.setSpan(ForegroundColorSpan(PCOLORS[i]), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        col.addView(label("", 1f).apply {
+            text = title; textSize = 60f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setShadowLayer(dp(6).toFloat(), 0f, dp(3).toFloat(), 0xAA000000.toInt()); letterSpacing = 0.15f
+        })
+        col.addView(label("WeLudo · fair random dice", 14f, 0xAAFFFFFF.toInt()))
+
+        val saved = Game.load(prefs.getString("save", null))
+        var first: View? = null
+        if (saved != null) {
+            val b = button("▶  Continue game", 0xFF2E7D32.toInt(), 19f) { startGame(saved) }
+            col.addView(b, lp(22)); first = b
+        }
+
+        col.addView(label("PLAYERS", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
+        for (p in 0..3) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            val dot = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(PCOLORS[p]); setStroke(dp(2), Color.WHITE) } }
+            row.addView(dot, LinearLayout.LayoutParams(dp(26), dp(26)))
+            row.addView(label(PNAMES[p], 18f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, 0, 0); typeface = Typeface.DEFAULT_BOLD },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            fun colorFor(t: PType) = if (t == PType.OFF) 0xFF2A3157.toInt() else PDARK[p]
+            val b = button(typeLabel(types[p]), colorFor(types[p]), 16f) { v ->
+                types[p] = PType.values()[(types[p].ordinal + 1) % 3]
+                v.text = typeLabel(types[p]); v.background = bg(colorFor(types[p])); saveSettings()
+            }
+            row.addView(b, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT))
+            col.addView(row, lp(8))
+        }
+
+        val play = button("NEW GAME", 0xFFE65100.toInt(), 22f) { newGame() }
+        col.addView(play, lp(20))
+        if (first == null) first = play
+
+        col.addView(label("OPTIONS", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
+        fun onOff(b: Boolean) = if (b) "On" else "Off"
+        col.addView(button("Game speed: ${speedNames[speedIdx]}") { v -> speedIdx = (speedIdx + 1) % 4; v.text = "Game speed: ${speedNames[speedIdx]}"; saveSettings() }, lp(8))
+        col.addView(button("Instant dice roll: ${onOff(instantRoll)}") { v -> instantRoll = !instantRoll; v.text = "Instant dice roll: ${onOff(instantRoll)}"; saveSettings() }, lp(8))
+        col.addView(button("Safe star squares: ${onOff(safeStars)}") { v -> safeStars = !safeStars; v.text = "Safe star squares: ${onOff(safeStars)}"; saveSettings() }, lp(8))
+        col.addView(button("Three 6s lose the turn: ${onOff(threeSixes)}") { v -> threeSixes = !threeSixes; v.text = "Three 6s lose the turn: ${onOff(threeSixes)}"; saveSettings() }, lp(8))
+        col.addView(button("Auto-move single option: ${onOff(autoMove)}") { v -> autoMove = !autoMove; v.text = "Auto-move single option: ${onOff(autoMove)}"; saveSettings() }, lp(8))
+        col.addView(button("Shake phone to roll: ${onOff(shakeOn)}") { v -> shakeOn = !shakeOn; v.text = "Shake phone to roll: ${onOff(shakeOn)}"; saveSettings() }, lp(8))
+        col.addView(button("Sound: ${onOff(soundOn)}") { v -> soundOn = !soundOn; sound.enabled = soundOn; v.text = "Sound: ${onOff(soundOn)}"; saveSettings() }, lp(8))
+
+        col.addView(label("MORE", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
+        col.addView(button("🎲  Dice fairness stats") { showStats() }, lp(8))
+        col.addView(button("📖  How to play") { showHelp() }, lp(8))
+
+        setContentView(root)
+        immersive()
+        first?.requestFocus()
+    }
+
+    private fun newGame() {
+        if (types.count { it != PType.OFF } < 2) {
+            Toast.makeText(this, "Pick at least 2 players", Toast.LENGTH_SHORT).show(); return
+        }
+        startGame(Game(types.copyOf(), safeStars, threeSixes))
+    }
+
+    private fun startGame(g: Game) {
+        board?.dispose()
+        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll)
+        board = b
+        setContentView(b)
+        immersive()
+        b.requestFocus()
+        b.post { b.start() }
+    }
+
+    // ---------- GameHost ----------
+    override fun onPauseRequested() {
+        val b = board ?: return
+        if (dialog?.isShowing == true) return
+        b.paused = true
+        dialog = AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Paused")
+            .setItems(arrayOf("▶  Resume", "↻  Restart", "⌂  Main menu")) { _, i ->
+                when (i) {
+                    0 -> b.paused = false
+                    1 -> startGame(Game(b.game.types.copyOf(), b.game.safeStars, b.game.threeSixes))
+                    else -> showMenu()
+                }
+            }
+            .setOnCancelListener { b.paused = false }
+            .show()
+    }
+
+    override fun onGameOver(g: Game) {
+        if (isFinishing) return
+        val sb = StringBuilder()
+        g.ranking.forEachIndexed { i, p ->
+            val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "  " }
+            sb.append("$medal  ${ordinal(i + 1)}   ${PNAMES[p]}${if (g.types[p] == PType.BOT) "  (CPU)" else ""}\n")
+        }
+        dialog = AlertDialog.Builder(this, dialogTheme)
+            .setTitle("🏆  ${PNAMES[g.ranking.first()]} wins!")
+            .setMessage(sb.toString())
+            .setCancelable(false)
+            .setPositiveButton("Play again") { _, _ -> startGame(Game(g.types.copyOf(), g.safeStars, g.threeSixes)) }
+            .setNegativeButton("Menu") { _, _ -> showMenu() }
+            .show()
+    }
+
+    override fun onSave(g: Game?) {
+        val e = prefs.edit()
+        if (g == null || g.over) e.remove("save") else e.putString("save", g.save())
+        e.apply()
+    }
+
+    override fun onRoll(face: Int) {
+        prefs.edit().putLong("s$face", prefs.getLong("s$face", 0) + 1).apply()
+    }
+
+    // ---------- dialogs ----------
+    private fun showStats() {
+        val counts = (1..6).map { prefs.getLong("s$it", 0) }
+        val total = counts.sum()
+        val sb = StringBuilder()
+        sb.append("Every roll — yours and the computer's — comes from java.security.SecureRandom, ")
+        sb.append("a cryptographic random generator. No weighting, no catch-up luck, no colour bias.\n\n")
+        sb.append("All rolls so far: $total\n\n")
+        val faces = arrayOf("⚀", "⚁", "⚂", "⚃", "⚄", "⚅")
+        for (i in 0..5) {
+            val pct = if (total > 0) counts[i] * 100.0 / total else 0.0
+            sb.append("${faces[i]}  ${i + 1}:  ${counts[i]}   (${"%.1f".format(pct)}%)\n")
+        }
+        if (total >= 30) {
+            val e = total / 6.0
+            val chi = counts.sumOf { (it - e) * (it - e) / e }
+            sb.append("\nChi-square: ${"%.2f".format(chi)}\n")
+            sb.append(if (chi < 11.07) "✔ Consistent with a perfectly fair die (below 11.07)." else "Unusual streak — keep rolling, it evens out over time.")
+        } else sb.append("\nPlay some games — the ideal is 16.7% for each face.")
+        dialog = AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Dice fairness")
+            .setMessage(sb.toString())
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Reset") { _, _ -> val ed = prefs.edit(); for (i in 1..6) ed.remove("s$i"); ed.apply() }
+            .show()
+    }
+
+    private fun showHelp() {
+        val msg = """
+            • Roll a 6 to bring a token out of the yard.
+            • Rolling a 6 gives you another roll. Three 6s in a row loses the turn (option).
+            • Landing on an opponent sends it back to its yard — and you roll again.
+            • Star and start squares are safe: no one can be cut there (option).
+            • Get a token home with an exact roll for a bonus roll.
+            • First to bring all 4 tokens home wins; play continues for 2nd and 3rd.
+
+            Controls
+            • Phone/tablet: tap your dice (or shake), then tap a glowing token.
+            • TV remote: OK to roll, ◀ ▶ to pick a token, OK to move, Back to pause.
+        """.trimIndent()
+        dialog = AlertDialog.Builder(this, dialogTheme).setTitle("How to play").setMessage(msg).setPositiveButton("OK", null).show()
+    }
+
+    // ---------- lifecycle ----------
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (board != null) onPauseRequested() else super.onBackPressed()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        immersive()
+        if (dialog?.isShowing != true) board?.paused = false
+        sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        board?.paused = true
+        sensors?.unregisterListener(this)
+    }
+
+    override fun onDestroy() {
+        board?.dispose()
+        sound.release()
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) immersive()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun immersive() {
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+    }
+
+    override fun onSensorChanged(e: SensorEvent) {
+        if (!shakeOn) return
+        val b = board ?: return
+        val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / SensorManager.GRAVITY_EARTH
+        val n = SystemClock.uptimeMillis()
+        if (g > 2.4f && n - lastShake > 1200) { lastShake = n; b.shakeRoll() }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+}
