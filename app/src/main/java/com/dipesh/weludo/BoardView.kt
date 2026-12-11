@@ -586,6 +586,7 @@ class BoardView(
                 c.drawPath(path, fill)
             }
             c.restore()
+            fill.color = Color.WHITE
             fill.shader = RadialGradient(r.x, r.y, rr * 0.5f, withAlpha(Color.WHITE, (200 * a).toInt()), withAlpha(r.color, 0), Shader.TileMode.CLAMP)
             c.drawCircle(r.x, r.y, rr * 0.5f, fill); fill.shader = null
         }
@@ -596,6 +597,7 @@ class BoardView(
             val x = pj.from.x + (pj.to.x - pj.from.x) * f
             val y = pj.from.y + (pj.to.y - pj.from.y) * f - sin(f * PI).toFloat() * cs * 1.5f
             parts += Particle(x, y, (vis.nextFloat() - 0.5f) * cs, (vis.nextFloat() - 0.5f) * cs, pj.color, 0f, 0f, 0.4f, 0.4f, cs * 0.3f, PK.FLAME)
+            fill.color = Color.WHITE
             fill.shader = RadialGradient(x, y, cs * 0.55f, intArrayOf(Color.WHITE, 0xFFFFEB3B.toInt(), withAlpha(pj.color, 0)), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(x, y, cs * 0.55f, fill); fill.shader = null
         }
@@ -779,6 +781,7 @@ class BoardView(
         fun rc(c0: Float, r0: Float, c1: Float, r1: Float) = RectF(c0 * s, r0 * s, c1 * s, r1 * s)
 
         // frame
+        fill.color = Color.WHITE
         fill.shader = android.graphics.SweepGradient(7.5f * s, 7.5f * s,
             intArrayOf(PCOLORS[1], PCOLORS[2], PCOLORS[3], PCOLORS[0], PCOLORS[1]), floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f))
         c.drawRoundRect(rc(-0.38f, -0.38f, 15.38f, 15.38f), s * 0.75f, s * 0.75f, fill)
@@ -793,6 +796,7 @@ class BoardView(
             val r = rc(cx + 0.04f, cy + 0.04f, cx + 0.96f, cy + 0.96f)
             fill.color = darken(color, 0.12f)
             c.drawRoundRect(r.left, r.top + s * 0.06f, r.right, r.bottom + s * 0.02f, s * 0.12f, s * 0.12f, fill)
+            fill.color = Color.WHITE
             fill.shader = LinearGradient(0f, r.top, 0f, r.bottom, lighten(color, 0.25f), color, Shader.TileMode.CLAMP)
             c.drawRoundRect(r.left, r.top, r.right, r.bottom - s * 0.05f, s * 0.12f, s * 0.12f, fill)
             fill.shader = null
@@ -818,6 +822,7 @@ class BoardView(
             val R = rc(o[0] + 0.05f, o[1] + 0.05f, o[0] + 5.95f, o[1] + 5.95f)
             fill.color = darken(PCOLORS[pl], 0.2f)
             c.drawRoundRect(R.left, R.top + s * 0.12f, R.right, R.bottom + s * 0.06f, s * 0.45f, s * 0.45f, fill)
+            fill.color = Color.WHITE
             fill.shader = LinearGradient(R.left, R.top, R.left, R.bottom, lighten(PCOLORS[pl], 0.12f), PCOLORS[pl], Shader.TileMode.CLAMP)
             c.drawRoundRect(R, s * 0.45f, s * 0.45f, fill)
             fill.shader = null
@@ -867,6 +872,7 @@ class BoardView(
         for (pl in 0..3) {
             val q = tri[pl]
             val path = Path().apply { moveTo(q[0] * s, q[1] * s); lineTo(q[2] * s, q[3] * s); lineTo(C.x, C.y); close() }
+            fill.color = Color.WHITE
             fill.shader = RadialGradient(C.x, C.y, s * 2.3f, lighten(PCOLORS[pl], 0.35f), PCOLORS[pl], Shader.TileMode.CLAMP)
             c.drawPath(path, fill)
             fill.shader = null
@@ -896,6 +902,7 @@ class BoardView(
         lastFrame = n
         val pulse = (sin(n / 1000.0 * 2 * PI * 1.1) * 0.5 + 0.5).toFloat()
 
+        fill.color = Color.WHITE
         fill.shader = bgShader
         c.drawRect(0f, 0f, vw, vh, fill)
         fill.shader = null
@@ -1100,6 +1107,7 @@ class BoardView(
         if (game.shield[p][t] > 0) {
             val cy = ground - r * 1.0f
             val rr = r * 1.35f
+            fill.color = Color.WHITE
             fill.shader = RadialGradient(x - rr * 0.3f, cy - rr * 0.3f, rr * 1.2f, 0x5580DEEA, 0x3300ACC1, Shader.TileMode.CLAMP)
             c.drawCircle(x, cy, rr, fill); fill.shader = null
             stroke.color = withAlpha(0xFF4DD0E1.toInt(), (160 + 60 * sin(n / 200.0)).toInt()); stroke.strokeWidth = r * 0.1f
@@ -1109,6 +1117,7 @@ class BoardView(
         }
         if (game.frozen[p][t] > 0) {
             val rect = RectF(x - r * 1.0f, ground - r * 2.25f, x + r * 1.0f, ground + r * 0.3f)
+            fill.color = Color.WHITE
             fill.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, 0xAAE1F5FE.toInt(), 0x8881D4FA.toInt(), Shader.TileMode.CLAMP)
             c.drawRoundRect(rect, r * 0.3f, r * 0.3f, fill); fill.shader = null
             stroke.color = 0xDDFFFFFF.toInt(); stroke.strokeWidth = r * 0.08f
@@ -1134,6 +1143,7 @@ class BoardView(
         val cur = activeP && p == game.current && phase != Phase.OVER
         fill.color = 0x44000000
         c.drawRoundRect(r.left, r.top + B * 0.05f, r.right, r.bottom + B * 0.05f, rad, rad, fill)
+        fill.color = Color.WHITE
         fill.shader = LinearGradient(0f, r.top, 0f, r.bottom, 0xFF8C90F5.toInt(), 0xFF6468DE.toInt(), Shader.TileMode.CLAMP)
         c.drawRoundRect(r, rad, rad, fill)
         fill.shader = null
@@ -1190,6 +1200,7 @@ class BoardView(
                 c.drawCircle(cx, cy, B * 0.36f, stroke)
                 if (rank >= 0) { emoji.textSize = B * 0.3f; c.drawText("🏆", cx + B * 0.28f, cy + B * 0.38f, emoji) }
             } else {
+                fill.color = Color.WHITE
                 fill.shader = RadialGradient(cx - B * 0.1f, cy - B * 0.12f, B * 0.42f, Color.WHITE, 0xFFE3E4F5.toInt(), Shader.TileMode.CLAMP)
                 c.drawCircle(cx, cy, B * 0.3f, fill); fill.shader = null
                 emoji.textSize = B * 0.42f
@@ -1235,6 +1246,7 @@ class BoardView(
         val rad = r.width() * 0.25f
         fill.color = 0xFF3E8E1E.toInt()
         c.drawRoundRect(r.left, r.top + r.height() * 0.08f, r.right, r.bottom + r.height() * 0.08f, rad, rad, fill)
+        fill.color = Color.WHITE
         fill.shader = LinearGradient(0f, r.top, 0f, r.bottom, 0xFF8EE04A.toInt(), 0xFF57B82A.toInt(), Shader.TileMode.CLAMP)
         c.drawRoundRect(r, rad, rad, fill)
         fill.shader = null
@@ -1250,6 +1262,7 @@ class BoardView(
         val p = game.current
         val pw = bs * 0.92f; val ph = bs * 0.36f
         val l = bx + (bs - pw) / 2; val t = by + (bs - ph) / 2
+        fill.color = Color.WHITE
         fill.shader = LinearGradient(0f, t, 0f, t + ph, 0xFF8C90F5.toInt(), 0xFF5357C9.toInt(), Shader.TileMode.CLAMP)
         c.drawRoundRect(l, t, l + pw, t + ph, cs * 0.6f, cs * 0.6f, fill)
         fill.shader = null

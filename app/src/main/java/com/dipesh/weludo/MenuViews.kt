@@ -83,13 +83,14 @@ class MenuBgView(ctx: Context, private val lowFx: Boolean) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        fill.shader = bg; c.drawRect(0f, 0f, w, h, fill); fill.shader = null
+        fill.color = Color.WHITE; fill.shader = bg; c.drawRect(0f, 0f, w, h, fill); fill.shader = null
         if (lowFx) return
         val t = SystemClock.uptimeMillis() / 1000f
         for ((i, o) in orbs.withIndex()) {
             val x = ((o[0] + t * 0.012f * (1 + i % 3)) % 1.2f - 0.1f) * w
             val y = o[1] * h + sin(t * 0.5f + i) * h * 0.03f
             val r = o[2] * max(w, h)
+            fill.color = Color.WHITE
             fill.shader = RadialGradient(x, y, r, withAlpha(PCOLORS[o[3].toInt()], 70), withAlpha(PCOLORS[o[3].toInt()], 0), Shader.TileMode.CLAMP)
             c.drawCircle(x, y, r, fill)
         }
@@ -118,6 +119,7 @@ class MenuHeaderView(ctx: Context) : View(ctx) {
             val y = h * 0.5f - bounce
             stroke.color = 0x66000000; c.drawText(word[i].toString(), x, y + ts * 0.06f, stroke)
             stroke.color = Color.WHITE; c.drawText(word[i].toString(), x, y, stroke)
+            text.color = Color.WHITE
             text.shader = LinearGradient(0f, y - ts * 0.8f, 0f, y, lighten(PCOLORS[i], 0.35f), PCOLORS[i], Shader.TileMode.CLAMP)
             c.drawText(word[i].toString(), x, y, text)
             text.shader = null

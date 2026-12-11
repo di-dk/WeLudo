@@ -227,6 +227,7 @@ object Art {
     }
 
     private fun paintFace(c: Canvas, face: Int, p: Int) {
+        fill.color = Color.WHITE
         fill.shader = RadialGradient(35f, 30f, 95f, Color.WHITE, 0xFFF0F1F7.toInt(), Shader.TileMode.CLAMP)
         c.drawRoundRect(0f, 0f, 100f, 100f, 26f, 26f, fill)
         fill.shader = null
@@ -245,6 +246,7 @@ object Art {
             c.drawCircle(x, y + 1.6f, pr + 1.2f, fill)
             fill.color = darken(pc, 0.45f)
             c.drawCircle(x, y, pr, fill)
+            fill.color = Color.WHITE
             fill.shader = RadialGradient(x + pr * 0.25f, y + pr * 0.35f, pr * 1.05f,
                 intArrayOf(lighten(pc, 0.15f), pc, darken(pc, 0.35f)), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(x, y + pr * 0.08f, pr * 0.86f, fill)
@@ -290,7 +292,8 @@ object Art {
             hp[n * 2] = cx + v3[0] * h * persp; hp[n * 2 + 1] = cy - v3[1] * h * persp - jump; n++
         }
         hull(hp, 8, hullPath)
-        fill.shader = LinearGradient(cx - h, cy - h - jump, cx + h, cy + h - jump, 0xFFFFFFFF.toInt(), 0xFFB9BCCB.toInt(), Shader.TileMode.CLAMP)
+        fill.color = Color.WHITE
+        fill.shader = LinearGradient(cx - h, cy - h - jump, cx + h, cy + h - jump, 0xFFFFFFFF.toInt(), 0xFFC4C7D6.toInt(), Shader.TileMode.CLAMP)
         fill.style = Paint.Style.FILL_AND_STROKE
         fill.strokeJoin = Paint.Join.ROUND
         fill.strokeWidth = h * 0.3f
@@ -314,12 +317,10 @@ object Art {
             if (!mtx.setPolyToPoly(src, 0, dst, 0, 4)) continue
             c.save()
             c.concat(mtx)
-            bmp.alpha = (255 * min(1f, nz * 4f)).toInt()
             c.drawBitmap(face(p, fd[0].toInt()), 0f, 0f, bmp)
-            bmp.alpha = 255
             val light = (nx * -0.35f + ny * 0.55f + nz * 0.76f).coerceIn(0f, 1f)
             val r = FS * 0.26f
-            fill.color = withAlpha(0xFF1A1A40.toInt(), ((1f - light) * 140 * min(1f, nz * 4f)).toInt())
+            fill.color = withAlpha(0xFF1A1A40.toInt(), ((1f - light) * 140).toInt())
             c.drawRoundRect(0f, 0f, FS.toFloat(), FS.toFloat(), r, r, fill)
             if (light > 0.85f) {
                 fill.color = withAlpha(Color.WHITE, ((light - 0.85f) * 300).toInt())
@@ -359,6 +360,7 @@ object Art {
         fill.shader = null
         fill.color = darken(base, 0.3f)
         c.drawRoundRect(s * 0.04f, s * 0.08f, s * 0.96f, s * 0.98f, rad, rad, fill)
+        fill.color = Color.WHITE
         fill.shader = LinearGradient(0f, 0f, 0f, s, lighten(base, 0.45f), base, Shader.TileMode.CLAMP)
         c.drawRoundRect(s * 0.04f, s * 0.02f, s * 0.96f, s * 0.9f, rad, rad, fill)
         fill.shader = null
