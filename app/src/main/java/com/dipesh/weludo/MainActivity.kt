@@ -65,6 +65,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         prefs = getSharedPreferences("weludo", Context.MODE_PRIVATE)
         loadSettings()
         sound = Sound(this)
+        Thread { for (p in 0..3) Art.pawn(p) }.start()   // warm up 3D pawn sprites off the UI thread
         sound.enabled = soundOn
         sensors = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         showMenu()
@@ -145,37 +146,84 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private fun typeLabel(t: PType) = when (t) { PType.HUMAN -> "🙂  Player"; PType.BOT -> "🤖  Computer"; PType.OFF -> "—  None" }
 
     // ---------- menu ----------
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(16))
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x30FFFFFF, 0x14FFFFFF)).apply {
+            cornerRadius = dp(22).toFloat(); setStroke(dp(1), 0x40FFFFFF)
+        }
+    }
+
+    private fun sectionTitle(s: String) = label(s, 12f, 0xB3FFFFFF.toInt()).apply {
+        gravity = Gravity.START; letterSpacing = 0.12f; typeface = Typeface.DEFAULT_BOLD
+    }
+
+    /** Big two-line mode card button. */
+    private fun modeCard(title: String, sub: String, color: Int, onClick: () -> Unit): TextView {
+        val sp = SpannableStringBuilder(title + "\n" + sub)
+        sp.setSpan(android.text.style.RelativeSizeSpan(0.62f), title.length + 1, sp.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sp.setSpan(ForegroundColorSpan(0xDDFFFFFF.toInt()), title.length + 1, sp.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return button("", color, 22f) { onClick() }.apply { text = sp; setPadding(dp(12), dp(18), dp(12), dp(20)); setLineSpacing(dp(2).toFloat(), 1f) }
+    }
+
+    private fun iconButton(icon: String, name: String, onClick: () -> Unit) = button("$icon\n$name", 0xFF3D3A9E.toInt(), 13f) { onClick() }.apply {
+        setPadding(dp(4), dp(10), dp(4), dp(12))
+    }
+
     private fun showMenu() {
         board?.dispose()
         board = null
         dialog?.dismiss()
+        val dm = resources.displayMetrics
+        val wide = dm.widthPixels > dm.heightPixels && dm.widthPixels / dm.density >= 640
         val root = FrameLayout(this)
         root.addView(MenuBgView(this, lowFx), FrameLayout.LayoutParams(-1, -1))
         val scroll = ScrollView(this)
         scroll.isFillViewport = true
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        val col = LinearLayout(this)
-        col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(20), dp(28), dp(20), dp(28))
-        val width = minOf(resources.displayMetrics.widthPixels, dp(560))
-        scroll.addView(col, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
 
-        col.addView(MenuHeaderView(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)))
+        val outer = LinearLayout(this)
+        outer.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        outer.setPadding(dp(20), dp(20), dp(20), dp(24))
+        val maxW = if (wide) dp(1100) else dp(560)
+        scroll.addView(outer, FrameLayout.LayoutParams(minOf(dm.widthPixels, maxW), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val right = if (wide) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } else left
+        if (wide) {
+            outer.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply { rightMargin = dp(20) })
+            outer.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        } else outer.addView(left, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val ub = button("", 0xFF00897B.toInt(), 18f) { startUpdate() }
+        // header
+        left.addView(MenuHeaderView(this), LinearLayout.LayoutParams(-1, dp(if (wide) 210 else 190)))
+
+        val ub = button("", 0xFF00897B.toInt(), 16f) { startUpdate() }
         ub.visibility = View.GONE
-        col.addView(ub, lp(18))
+        left.addView(ub, lp(12))
         updateBtn = ub
         updateInfo?.let { showUpdateButton(it) }
 
-        val saved = Game.load(prefs.getString("save", null))
         var first: View? = null
+        val saved = Game.load(prefs.getString("save", null))
         if (saved != null) {
-            val b = button("▶  Continue game", 0xFF2E7D32.toInt(), 19f) { startGame(saved) }
-            col.addView(b, lp(22)); first = b
+            val mode = if (saved.powerMode) "Power mode" else "Classic"
+            val b = modeCard("▶  CONTINUE", "$mode · resume where you left off", 0xFF2E7D32.toInt()) { startGame(saved) }
+            left.addView(b, lp(14)); first = b
         }
 
-        col.addView(label("PLAYERS  ·  tap a picture to set a photo, hold to remove", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
+        // game modes
+        left.addView(sectionTitle("PLAY"), lp(18))
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val classic = modeCard("🎲  CLASSIC", "Traditional rules", 0xFFE65100.toInt()) { newGame(false) }
+        val power = modeCard("⚡  POWER", (0..6).joinToString(" ") { Pw.ICON[it] }, 0xFF8E24AA.toInt()) { newGame(true) }
+        modes.addView(classic, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
+        modes.addView(power, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        left.addView(modes, lp(8))
+        if (first == null) first = classic
+
+        // players card
+        right.addView(sectionTitle("PLAYERS"), lp(if (wide) 4 else 22))
+        val pc = card()
         for (p in 0..3) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
@@ -193,46 +241,71 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             }
             avatarViews[p] = av
             row.addView(av, LinearLayout.LayoutParams(dp(50), dp(50)))
-            row.addView(label(PNAMES[p], 18f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, 0, 0); typeface = Typeface.DEFAULT_BOLD },
+            row.addView(label(PNAMES[p], 18f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, 0, 0); typeface = Typeface.DEFAULT_BOLD },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            fun colorFor(t: PType) = if (t == PType.OFF) 0xFF2A3157.toInt() else PDARK[p]
-            val b = button(typeLabel(types[p]), colorFor(types[p]), 16f) { v ->
+            fun colorFor(t: PType) = if (t == PType.OFF) 0xFF4A4790.toInt() else PDARK[p]
+            val b = button(typeLabel(types[p]), colorFor(types[p]), 15f) { v ->
                 types[p] = PType.values()[(types[p].ordinal + 1) % 3]
                 v.text = typeLabel(types[p]); v.background = bg(colorFor(types[p])); saveSettings()
                 avatarViews[p]?.let { it.bot = types[p] == PType.BOT; it.invalidate() }
             }
-            row.addView(b, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT))
-            col.addView(row, lp(8))
+            row.addView(b, LinearLayout.LayoutParams(dp(160), ViewGroup.LayoutParams.WRAP_CONTENT))
+            pc.addView(row, lp(if (p == 0) 0 else 10))
         }
+        pc.addView(label("Tap a picture to set a photo · hold to remove", 12f, 0x99FFFFFF.toInt()), lp(12))
+        right.addView(pc, lp(8))
 
-        val play = button("▶  CLASSIC", 0xFFE65100.toInt(), 22f) { newGame(false) }
-        col.addView(play, lp(20))
-        val power = button("⚡  POWER MODE", 0xFF8E24AA.toInt(), 22f) { newGame(true) }
-        col.addView(power, lp(10))
-        col.addView(label("Power tiles: " + (0..6).joinToString("  ") { Pw.ICON[it] }, 13f, 0xBBFFFFFF.toInt()), lp(6))
-        if (first == null) first = play
-
-        col.addView(label("OPTIONS", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
-        fun onOff(b: Boolean) = if (b) "On" else "Off"
-        col.addView(button("Game speed: ${speedNames[speedIdx]}") { v -> speedIdx = (speedIdx + 1) % 4; v.text = "Game speed: ${speedNames[speedIdx]}"; saveSettings() }, lp(8))
-        col.addView(button("Instant dice roll: ${onOff(instantRoll)}") { v -> instantRoll = !instantRoll; v.text = "Instant dice roll: ${onOff(instantRoll)}"; saveSettings() }, lp(8))
-        col.addView(button("Safe star squares: ${onOff(safeStars)}") { v -> safeStars = !safeStars; v.text = "Safe star squares: ${onOff(safeStars)}"; saveSettings() }, lp(8))
-        col.addView(button("Three 6s lose the turn: ${onOff(threeSixes)}") { v -> threeSixes = !threeSixes; v.text = "Three 6s lose the turn: ${onOff(threeSixes)}"; saveSettings() }, lp(8))
-        col.addView(button("Auto-move single option: ${onOff(autoMove)}") { v -> autoMove = !autoMove; v.text = "Auto-move single option: ${onOff(autoMove)}"; saveSettings() }, lp(8))
-        col.addView(button("Shake phone to roll: ${onOff(shakeOn)}") { v -> shakeOn = !shakeOn; v.text = "Shake phone to roll: ${onOff(shakeOn)}"; saveSettings() }, lp(8))
-        col.addView(button("Effects quality: ${if (lowFx) "Low (faster)" else "High"}") { v -> lowFx = !lowFx; v.text = "Effects quality: ${if (lowFx) "Low (faster)" else "High"}"; saveSettings() }, lp(8))
-        col.addView(button("Sound: ${onOff(soundOn)}") { v -> soundOn = !soundOn; sound.enabled = soundOn; v.text = "Sound: ${onOff(soundOn)}"; saveSettings() }, lp(8))
-
-        col.addView(label("MORE", 13f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START }, lp(22))
-        col.addView(button("🎲  Dice fairness stats") { showStats() }, lp(8))
-        col.addView(button("📖  How to play") { showHelp() }, lp(8))
-        col.addView(button("⬆  Check for updates") { checkUpdates(true) }, lp(8))
-        col.addView(label("Version ${Updater.currentBuild(this)}", 12f, 0x88FFFFFF.toInt()), lp(10))
+        // bottom toolbar
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val items = listOf(
+            Triple("⚙️", "Settings") { showSettings() },
+            Triple("🎲", "Fairness") { showStats() },
+            Triple("📖", "Rules") { showHelp() },
+            Triple("⬆️", "Update") { checkUpdates(true) }
+        )
+        items.forEachIndexed { i, (ic, nm, f) ->
+            bar.addView(iconButton(ic, nm, f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i < 3) rightMargin = dp(8) })
+        }
+        right.addView(bar, lp(18))
+        right.addView(label("WeLudo v${Updater.currentBuild(this)}", 12f, 0x88FFFFFF.toInt()), lp(12))
 
         setContentView(root)
         immersive()
         first?.requestFocus()
         if (updateInfo == null) checkUpdates(false)
+    }
+
+    private fun showSettings() {
+        fun onOff(b: Boolean) = if (b) "On" else "Off"
+        val labels = arrayOf(
+            "⏩  Game speed: ${speedNames[speedIdx]}",
+            "🎲  Instant dice roll: ${onOff(instantRoll)}",
+            "⭐  Safe star squares: ${onOff(safeStars)}",
+            "6️⃣  Three 6s lose the turn: ${onOff(threeSixes)}",
+            "👆  Auto-move single option: ${onOff(autoMove)}",
+            "📳  Shake phone to roll: ${onOff(shakeOn)}",
+            "✨  Effects quality: ${if (lowFx) "Low (faster)" else "High"}",
+            "🔊  Sound: ${onOff(soundOn)}"
+        )
+        dialog = AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Settings")
+            .setItems(labels) { _, i ->
+                when (i) {
+                    0 -> speedIdx = (speedIdx + 1) % 4
+                    1 -> instantRoll = !instantRoll
+                    2 -> safeStars = !safeStars
+                    3 -> threeSixes = !threeSixes
+                    4 -> autoMove = !autoMove
+                    5 -> shakeOn = !shakeOn
+                    6 -> { lowFx = !lowFx; saveSettings(); showMenu(); showSettings(); return@setItems }
+                    7 -> { soundOn = !soundOn; sound.enabled = soundOn }
+                }
+                sound.play("click")
+                saveSettings()
+                showSettings()
+            }
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     // ---------- avatars ----------

@@ -65,8 +65,6 @@ object Art {
     private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     // ---------- pawns ----------
-    private val pawnCache = HashMap<Int, Bitmap>()  // key = p * 10000 + height
-
     private fun pawnR(y: Float): Float {
         var r = 0f
         if (y in 0f..0.13f) { val e = min(y, 0.13f - y); r = max(r, 0.40f + min(0.02f, e * 0.6f) - (if (e < 0.03f) (0.03f - e) * 0.9f else 0f)) }
@@ -78,61 +76,139 @@ object Art {
         return r
     }
 
-    /** Lit, glossy pawn (per-pixel shading of a lathe shape), cached per colour and size bucket. */
-    fun pawn(p: Int, heightPx: Int): Bitmap {
-        val H = ((max(40, heightPx) + 15) / 16) * 16
-        val key = p * 10000 + H
-        pawnCache[key]?.let { return it }
-        val W = (H * 0.9f).toInt()
-        val lx = -0.45f; val ly = 0.62f; val lz = 0.64f
-        val hz = lz + 1f
-        val hl = sqrt(lx * lx + ly * ly + hz * hz)
-        val px = IntArray(W * H)
-        val base = PCOLORS[p]
-        val br = Color.red(base) / 255f; val bg = Color.green(base) / 255f; val bb = Color.blue(base) / 255f
-        for (j in 0 until H) {
-            val y = 1f - (j + 0.5f) / H
-            val R = pawnR(y)
-            if (R <= 0f) continue
-            val e = 1f / H
-            val dR = (pawnR(min(1f, y + e)) - pawnR(max(0f, y - e))) / (2 * e)
-            for (i in 0 until W) {
-                val x = ((i + 0.5f) - W / 2f) / H
-                val edge = (R - abs(x)) * H
-                if (edge <= -0.5f) continue
-                val cov = (edge + 0.5f).coerceIn(0f, 1f)
-                val xc = x.coerceIn(-R, R)
-                val z = sqrt(max(0f, R * R - xc * xc))
-                var nx = xc; var ny = R * dR; var nz = z
-                val nl = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
-                nx /= nl; ny /= nl; nz /= nl
-                val diff = max(0f, nx * lx + ny * ly + nz * lz)
-                val spec = max(0f, (nx * lx + ny * ly + nz * hz) / hl).pow(40f) * 0.9f
-                val rim = (1f - nz).pow(3f) * 0.25f
-                val ao = if (y < 0.05f) 0.75f + y * 5f else 1f
-                val k = (0.38f + 0.75f * diff) * ao
-                val rr = (br * k + spec + rim * 0.6f).coerceIn(0f, 1f)
-                val gg = (bg * k + spec + rim * 0.6f).coerceIn(0f, 1f)
-                val bl = (bb * k + spec + rim * 0.8f).coerceIn(0f, 1f)
-                px[j * W + i] = Color.argb((cov * 255).toInt(), (rr * 255).toInt(), (gg * 255).toInt(), (bl * 255).toInt())
+    private val rTab = FloatArray(1026) { pawnR(min(1f, it / 1024f)) }
+    private fun rAt(y: Float): Float {
+        if (y < 0f || y > 1f) return -1f
+        val yy = y * 1024f; val i = min(yy.toInt(), 1023); val f = yy - i
+        return rTab[i] * (1 - f) + rTab[i + 1] * f
+    }
+
+    /** Ray-traced pawn geometry seen by a perspective camera looking down at ~50°. Shared by all colours. */
+    private class PawnGeo(val w: Int, val h: Int, val diff: FloatArray, val spec: FloatArray, val rim: FloatArray,
+                          val ao: FloatArray, val cov: FloatArray, val ax: Float, val ay: Float, val baseW: Float)
+    private var geo: PawnGeo? = null
+    private val pawnBmp = arrayOfNulls<Bitmap>(4)
+
+    private fun buildGeo(): PawnGeo {
+        val e = 50.0 * PI / 180; val D = 3.4f
+        val s = sin(e).toFloat(); val c = cos(e).toFloat()
+        val tx = 0f; val ty = 0.42f; val tz = 0f
+        val cx = tx; val cy = ty + D * s; val cz = tz + D * c
+        val fx = 0f; val fy = -s; val fz = -c          // forward
+        val ux = 0f; val uy = c; val uz = -s           // up (right = +x)
+        fun projX(x: Float, y: Float, z: Float): Float { val zc = (y - cy) * fy + (z - cz) * fz; return (x - cx) / zc }
+        fun projY(x: Float, y: Float, z: Float): Float { val zc = (y - cy) * fy + (z - cz) * fz; return ((y - cy) * uy + (z - cz) * uz) / zc }
+        var minX = 1e9f; var maxX = -1e9f; var minY = 1e9f; var maxY = -1e9f
+        for (k in 0..60) {
+            val y = k / 60f; val r = pawnR(y)
+            for (a in 0 until 32) {
+                val ang = a * 2 * PI / 32
+                val x = (r * cos(ang)).toFloat(); val z = (r * sin(ang)).toFloat()
+                val px = projX(x, y, z); val py = projY(x, y, z)
+                minX = min(minX, px); maxX = max(maxX, px); minY = min(minY, py); maxY = max(maxY, py)
             }
         }
-        val b = Bitmap.createBitmap(px, W, H, Bitmap.Config.ARGB_8888)
-        pawnCache[key] = b
+        val pad = 0.01f; minX -= pad; maxX += pad; minY -= pad; maxY += pad
+        val H = 160
+        val sc = H / (maxY - minY)
+        val W = ((maxX - minX) * sc).toInt() + 1
+        val n = W * H
+        val diff = FloatArray(n); val spec = FloatArray(n); val rim = FloatArray(n); val ao = FloatArray(n); val cov = FloatArray(n)
+        var lx = -0.45f; var ly = 0.8f; var lz = 0.4f
+        val ll = sqrt(lx * lx + ly * ly + lz * lz); lx /= ll; ly /= ll; lz /= ll
+        val step = 0.007f
+        val ocx = cx - tx; val ocy = cy - ty; val ocz = cz - tz
+        val occ = ocx * ocx + ocy * ocy + ocz * ocz - 0.64f
+        for (j in 0 until H) for (i in 0 until W) {
+            val xc = minX + (i + 0.5f) / sc; val yc = maxY - (j + 0.5f) / sc
+            var dx = xc; var dy = fy + uy * yc; var dz = fz + uz * yc
+            val dl = sqrt(dx * dx + dy * dy + dz * dz); dx /= dl; dy /= dl; dz /= dl
+            val b = dx * ocx + dy * ocy + dz * ocz
+            val disc = b * b - occ
+            if (disc <= 0f) continue
+            val sq = sqrt(disc)
+            var t = -b - sq; val t1 = -b + sq
+            var hitT = -1f; var minD = 9f; var minT = t
+            while (t < t1) {
+                val py = cy + dy * t
+                val r = rAt(py)
+                if (r >= 0f) {
+                    val px = cx + dx * t; val pz = cz + dz * t
+                    val d = sqrt(px * px + pz * pz) - r
+                    if (d <= 0f) { hitT = t; break }
+                    if (d < minD) { minD = d; minT = t }
+                }
+                t += step
+            }
+            val tt: Float
+            val idx = j * W + i
+            if (hitT >= 0f) {
+                var lo = hitT - step; var hi = hitT
+                repeat(6) {
+                    val m = (lo + hi) / 2
+                    val py = cy + dy * m; val r = rAt(py)
+                    val px = cx + dx * m; val pz = cz + dz * m
+                    if (r >= 0f && sqrt(px * px + pz * pz) - r <= 0f) hi = m else lo = m
+                }
+                tt = hi; cov[idx] = 1f
+            } else {
+                tt = minT
+                cov[idx] = (0.5f - minD / (tt / sc)).coerceIn(0f, 1f)
+                if (cov[idx] <= 0f) continue
+            }
+            val px = cx + dx * tt; val py = (cy + dy * tt).coerceIn(0f, 1f); val pz = cz + dz * tt
+            val ee = 1f / 1024f
+            val R = max(0.001f, rAt(py))
+            val dR = (rAt(min(1f, py + ee)).coerceAtLeast(0f) - rAt(max(0f, py - ee)).coerceAtLeast(0f)) / (2 * ee)
+            var nx = px; var ny = -R * dR; var nz = pz
+            val nl = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f); nx /= nl; ny /= nl; nz /= nl
+            val vx = -dx; val vy = -dy; val vz = -dz
+            var hx = lx + vx; var hy = ly + vy; var hz = lz + vz
+            val hl = sqrt(hx * hx + hy * hy + hz * hz); hx /= hl; hy /= hl; hz /= hl
+            diff[idx] = max(0f, nx * lx + ny * ly + nz * lz)
+            spec[idx] = max(0f, nx * hx + ny * hy + nz * hz).pow(40f) * 0.9f
+            rim[idx] = (1f - max(0f, nx * vx + ny * vy + nz * vz)).pow(3f) * 0.3f
+            ao[idx] = if (py < 0.05f) 0.75f + py * 5f else 1f
+        }
+        val ax = (projX(0f, 0f, 0f) - minX) * sc
+        val ay = (maxY - projY(0f, 0f, 0f)) * sc
+        val baseW = (projX(0.42f, 0f, 0f) - projX(-0.42f, 0f, 0f)) * sc
+        return PawnGeo(W, H, diff, spec, rim, ao, cov, ax, ay, baseW)
+    }
+
+    @Synchronized
+    fun pawn(p: Int): Bitmap {
+        pawnBmp[p]?.let { return it }
+        val g = geo ?: buildGeo().also { geo = it }
+        val base = PCOLORS[p]
+        val br = Color.red(base) / 255f; val bg = Color.green(base) / 255f; val bb = Color.blue(base) / 255f
+        val px = IntArray(g.w * g.h)
+        for (i in px.indices) {
+            val cv = g.cov[i]
+            if (cv <= 0f) continue
+            val k = (0.35f + 0.8f * g.diff[i]) * g.ao[i]
+            val rr = (br * k + g.spec[i] + g.rim[i] * 0.6f).coerceIn(0f, 1f)
+            val gg = (bg * k + g.spec[i] + g.rim[i] * 0.6f).coerceIn(0f, 1f)
+            val bl = (bb * k + g.spec[i] + g.rim[i] * 0.8f).coerceIn(0f, 1f)
+            px[i] = Color.argb((cv * 255).toInt(), (rr * 255).toInt(), (gg * 255).toInt(), (bl * 255).toInt())
+        }
+        val b = Bitmap.createBitmap(px, g.w, g.h, Bitmap.Config.ARGB_8888)
+        pawnBmp[p] = b
         return b
     }
 
-    /** Draw a pawn whose base sits on [ground]; r is the nominal token radius. */
+    /** Draw a pawn whose base centre sits on [ground]; r is the nominal token radius. */
     fun drawPawn(c: Canvas, x: Float, ground: Float, r: Float, p: Int, lift: Float, liftScale: Float) {
         val sh = 1f - min(0.5f, lift / max(1f, liftScale))
         fill.shader = null
-        fill.color = withAlpha(Color.BLACK, (100 * sh).toInt())
-        c.drawOval(x - r * 0.85f * sh, ground - r * 0.28f * sh, x + r * 0.85f * sh, ground + r * 0.28f * sh, fill)
-        val b = ground - lift
-        val h = r * 2.3f
-        val spr = pawn(p, (h * 1.25f).toInt())
-        val w = h * spr.width / spr.height
-        c.drawBitmap(spr, null, RectF(x - w / 2, b - h + r * 0.12f, x + w / 2, b + r * 0.12f), bmp)
+        fill.color = withAlpha(Color.BLACK, (95 * sh).toInt())
+        c.drawOval(x - r * 0.95f * sh, ground - r * 0.55f * sh, x + r * 0.95f * sh, ground + r * 0.6f * sh, fill)
+        val spr = pawn(p)
+        val g = geo ?: return
+        val k = (r * 1.85f) / g.baseW
+        val left = x - g.ax * k
+        val top = ground - lift - g.ay * k
+        c.drawBitmap(spr, null, RectF(left, top, left + g.w * k, top + g.h * k), bmp)
     }
 
     // ---------- dice ----------
@@ -151,11 +227,8 @@ object Art {
     }
 
     private fun paintFace(c: Canvas, face: Int, p: Int) {
-        fill.shader = null
-        fill.color = 0xFFDADCE8.toInt()
-        c.drawRect(0f, 0f, 100f, 100f, fill)
-        fill.shader = RadialGradient(35f, 30f, 90f, Color.WHITE, 0xFFEFF0F7.toInt(), Shader.TileMode.CLAMP)
-        c.drawRoundRect(2f, 2f, 98f, 98f, 30f, 30f, fill)
+        fill.shader = RadialGradient(35f, 30f, 95f, Color.WHITE, 0xFFF0F1F7.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(0f, 0f, 100f, 100f, 26f, 26f, fill)
         fill.shader = null
         val pips = when (face) {
             1 -> listOf(50f to 50f)
@@ -199,19 +272,40 @@ object Art {
     private val mtx = Matrix()
     private val v3 = FloatArray(3)
 
+    private val hullPath = android.graphics.Path()
+    private val hp = FloatArray(16)
+
     fun drawDice3D(c: Canvas, cx: Float, cy: Float, h: Float, R: FloatArray, p: Int, jump: Float) {
         val sh = 1f - min(0.6f, jump / (h * 3f))
         fill.shader = null
         fill.color = withAlpha(Color.BLACK, (80 * sh).toInt())
-        c.drawOval(cx - h * 1.2f * sh, cy + h * 1.05f, cx + h * 1.2f * sh, cy + h * 1.45f, fill)
+        c.drawOval(cx - h * 1.25f * sh, cy + h * 1.0f, cx + h * 1.25f * sh, cy + h * 1.45f, fill)
         val D = 4.5f
+        // 1) rounded body: convex hull of the 8 projected corners, drawn with round joins
+        val k = 0.86f
+        var n = 0
+        for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) for (sz in intArrayOf(-1, 1)) {
+            M3.ap(R, sx * k, sy * k, sz * k, v3)
+            val persp = D / (D - v3[2])
+            hp[n * 2] = cx + v3[0] * h * persp; hp[n * 2 + 1] = cy - v3[1] * h * persp - jump; n++
+        }
+        hull(hp, 8, hullPath)
+        fill.shader = LinearGradient(cx - h, cy - h - jump, cx + h, cy + h - jump, 0xFFFFFFFF.toInt(), 0xFFB9BCCB.toInt(), Shader.TileMode.CLAMP)
+        fill.style = Paint.Style.FILL_AND_STROKE
+        fill.strokeJoin = Paint.Join.ROUND
+        fill.strokeWidth = h * 0.3f
+        c.drawPath(hullPath, fill)
+        fill.style = Paint.Style.FILL
+        fill.shader = null
+        // 2) inset rounded faces with lighting
         for (fd in faceDefs) {
             M3.ap(R, fd[1], fd[2], fd[3], v3)
             val nz = v3[2]
-            if (nz <= 0.03f) continue
+            if (nz <= 0.05f) continue
             val nx = v3[0]; val ny = v3[1]
+            val inset = 0.9f
             for (i in 0..3) {
-                val a = corners[i][0]; val b = corners[i][1]
+                val a = corners[i][0] * inset; val b = corners[i][1] * inset
                 M3.ap(R, fd[1] + fd[4] * a + fd[7] * b, fd[2] + fd[5] * a + fd[8] * b, fd[3] + fd[6] * a + fd[9] * b, v3)
                 val persp = D / (D - v3[2])
                 dst[i * 2] = cx + v3[0] * h * persp
@@ -220,16 +314,32 @@ object Art {
             if (!mtx.setPolyToPoly(src, 0, dst, 0, 4)) continue
             c.save()
             c.concat(mtx)
+            bmp.alpha = (255 * min(1f, nz * 4f)).toInt()
             c.drawBitmap(face(p, fd[0].toInt()), 0f, 0f, bmp)
+            bmp.alpha = 255
             val light = (nx * -0.35f + ny * 0.55f + nz * 0.76f).coerceIn(0f, 1f)
-            fill.color = withAlpha(0xFF1A1A40.toInt(), ((1f - light) * 150).toInt())
-            c.drawRect(0f, 0f, FS.toFloat(), FS.toFloat(), fill)
+            val r = FS * 0.26f
+            fill.color = withAlpha(0xFF1A1A40.toInt(), ((1f - light) * 140 * min(1f, nz * 4f)).toInt())
+            c.drawRoundRect(0f, 0f, FS.toFloat(), FS.toFloat(), r, r, fill)
             if (light > 0.85f) {
                 fill.color = withAlpha(Color.WHITE, ((light - 0.85f) * 300).toInt())
-                c.drawRect(0f, 0f, FS.toFloat(), FS.toFloat(), fill)
+                c.drawRoundRect(0f, 0f, FS.toFloat(), FS.toFloat(), r, r, fill)
             }
             c.restore()
         }
+    }
+
+    /** Convex hull (monotone chain) of n points in xy pairs into [out]. */
+    private fun hull(xy: FloatArray, n: Int, out: android.graphics.Path) {
+        val idx = (0 until n).sortedWith(compareBy({ xy[it * 2] }, { xy[it * 2 + 1] }))
+        fun cross(o: Int, a: Int, b: Int) = (xy[a * 2] - xy[o * 2]) * (xy[b * 2 + 1] - xy[o * 2 + 1]) - (xy[a * 2 + 1] - xy[o * 2 + 1]) * (xy[b * 2] - xy[o * 2])
+        val h = IntArray(2 * n); var k = 0
+        for (i in idx) { while (k >= 2 && cross(h[k - 2], h[k - 1], i) <= 0) k--; h[k++] = i }
+        val lower = k + 1
+        for (i in idx.reversed()) { while (k >= lower && cross(h[k - 2], h[k - 1], i) <= 0) k--; h[k++] = i }
+        out.reset()
+        for (j in 0 until k - 1) { val q = h[j]; if (j == 0) out.moveTo(xy[q * 2], xy[q * 2 + 1]) else out.lineTo(xy[q * 2], xy[q * 2 + 1]) }
+        out.close()
     }
 
     // ---------- power tiles ----------
