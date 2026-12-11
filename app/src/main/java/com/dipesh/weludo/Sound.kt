@@ -26,8 +26,12 @@ class Sound(ctx: Context) {
     private val ids = HashMap<String, Int>()
     var enabled = true
 
+    // must be declared before init {} — Kotlin initialises properties in order
+    private val sr = 22050
+    private val rnd = Random(7)
+
     init {
-        val dir = File(ctx.cacheDir, "snd_v5").apply { mkdirs() }
+        val dir = File(ctx.filesDir, "snd_v6").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
@@ -38,7 +42,7 @@ class Sound(ctx: Context) {
         for ((name, gen) in gens) {
             val f = File(dir, "$name.wav")
             try {
-                if (!f.exists()) writeWav(f, gen())
+                if (!f.exists() || f.length() < 1000) writeWav(f, gen())
                 ids[name] = pool.load(f.path, 1)
             } catch (_: Exception) {
             }
@@ -54,8 +58,6 @@ class Sound(ctx: Context) {
     fun release() = pool.release()
 
     // ---------- synthesis ----------
-    private val sr = 22050
-    private val rnd = Random(7)
 
     private fun buf(sec: Double) = FloatArray((sec * sr).toInt())
 
