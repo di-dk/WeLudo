@@ -303,9 +303,9 @@ object Art {
         // 2) inset rounded faces with lighting
         for (fd in faceDefs) {
             M3.ap(R, fd[1], fd[2], fd[3], v3)
-            val nz = v3[2]
-            if (nz <= 0.05f) continue
-            val nx = v3[0]; val ny = v3[1]
+            val nx = v3[0]; val ny = v3[1]; val nz = v3[2]
+            // perspective back-face cull: the camera sits at z = D, so a face is visible only if it faces the camera point
+            if (nz * D <= 1.02f) continue
             val inset = 0.9f
             for (i in 0..3) {
                 val a = corners[i][0] * inset; val b = corners[i][1] * inset
@@ -314,6 +314,10 @@ object Art {
                 dst[i * 2] = cx + v3[0] * h * persp
                 dst[i * 2 + 1] = cy - v3[1] * h * persp - jump
             }
+            // and the projected quad must keep clockwise winding with a real area (skips edge-on slivers)
+            var area = 0f
+            for (i in 0..3) { val j = (i + 1) % 4; area += dst[i * 2] * dst[j * 2 + 1] - dst[j * 2] * dst[i * 2 + 1] }
+            if (area <= h * h * 0.02f) continue
             if (!mtx.setPolyToPoly(src, 0, dst, 0, 4)) continue
             c.save()
             c.concat(mtx)
