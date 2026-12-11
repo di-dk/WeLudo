@@ -503,7 +503,7 @@ class BoardView(
         val ps = B * 0.44f
         pauseR.set(W - m - ps, m, W - m, m + ps)
         val k = (1.5 / tan(PI / np)).toFloat()      // centre polygon apothem, in cells
-        cs = bs / (2.04f * (k + 6f))
+        cs = bs / (2.1f * (k + 6f))
         R0 = k * cs; pcx = bx + bs / 2; pcy = by + bs / 2
         val sv = sin(PI / np).toFloat()
         val dY = (R0 + 7.5f * cs) / (1f + sv)
