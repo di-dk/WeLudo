@@ -202,10 +202,10 @@ object Art {
         val sh = 1f - min(0.5f, lift / max(1f, liftScale))
         fill.shader = null
         fill.color = withAlpha(Color.BLACK, (95 * sh).toInt())
-        c.drawOval(x - r * 0.95f * sh, ground - r * 0.55f * sh, x + r * 0.95f * sh, ground + r * 0.6f * sh, fill)
+        c.drawOval(x - r * 0.9f * sh, ground - r * 0.5f * sh, x + r * 0.9f * sh, ground + r * 0.55f * sh, fill)
         val spr = pawn(p)
         val g = geo ?: return
-        val k = (r * 1.85f) / g.baseW
+        val k = (r * 1.7f) / g.baseW
         val left = x - g.ax * k
         val top = ground - lift - g.ay * k
         c.drawBitmap(spr, null, RectF(left, top, left + g.w * k, top + g.h * k), bmp)

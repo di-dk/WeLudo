@@ -114,6 +114,7 @@ object Updater {
                 s.fsync(out)
             }
             val intent = Intent(act, MainActivity::class.java).setAction(ACTION_INSTALL_STATUS)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             var flags = PendingIntent.FLAG_UPDATE_CURRENT
             if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
             val pending = PendingIntent.getActivity(act, 0, intent, flags)

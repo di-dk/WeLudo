@@ -1074,7 +1074,7 @@ class BoardView(
                     }
                 }
                 val rr = r * sc
-                val ground = y + rr * 0.6f
+                val ground = y + rr * 0.22f
                 drawn[p * 4 + t] = PointF(x, ground - rr * 0.9f)
                 val movable = choosing && p == game.current && t in legal
                 list += TD(x, ground, rr, p, t, if (movable) cs * 0.14f * pulse else 0f, movable)
@@ -1121,24 +1121,24 @@ class BoardView(
                 lift = sin(f * PI).toFloat() * cs * (if (steps == 1) 1.3f else 0.6f)
                 if (h.rocket) {
                     lift = cs * 0.5f
-                    parts += Particle(x, y + r * 0.6f - lift, (vis.nextFloat() - 0.5f) * cs, cs * 1.5f, 0xFFFFC107.toInt(), 0f, 0f, 0.35f, 0.35f, cs * 0.22f, PK.FLAME)
-                    if (!lowFx) parts += Particle(x, y + r * 0.6f - lift, (vis.nextFloat() - 0.5f) * cs * 0.6f, cs * 0.3f, 0xFFBDBDBD.toInt(), 0f, 0f, 0.7f, 0.7f, cs * 0.15f, PK.SMOKE)
+                    parts += Particle(x, y + r * 0.22f - lift, (vis.nextFloat() - 0.5f) * cs, cs * 1.5f, 0xFFFFC107.toInt(), 0f, 0f, 0.35f, 0.35f, cs * 0.22f, PK.FLAME)
+                    if (!lowFx) parts += Particle(x, y + r * 0.22f - lift, (vis.nextFloat() - 0.5f) * cs * 0.6f, cs * 0.3f, 0xFFBDBDBD.toInt(), 0f, 0f, 0.7f, 0.7f, cs * 0.15f, PK.SMOKE)
                 }
             }
-            drawPawn(c, x, y + r * 0.6f, r * (if (lift > 0f) 1.08f else 1f), h.p, lift)
-            drawStatus(c, x, y + r * 0.6f - lift, r, h.p, h.t, n)
+            drawPawn(c, x, y + r * 0.22f, r * (if (lift > 0f) 1.08f else 1f), h.p, lift)
+            drawStatus(c, x, y + r * 0.22f - lift, r, h.p, h.t, n)
         }
         for (fl in flies) {
             if (n < fl.start) {
-                drawPawn(c, fl.from.x, fl.from.y + r * 0.6f, r, fl.p, 0f); continue
+                drawPawn(c, fl.from.x, fl.from.y + r * 0.22f, r, fl.p, 0f); continue
             }
             val f = ((n - fl.start).toFloat() / fl.dur).coerceIn(0f, 1f)
             val ef = 1 - (1 - f) * (1 - f)
             val x = fl.from.x + (fl.to.x - fl.from.x) * ef
             val y = fl.from.y + (fl.to.y - fl.from.y) * ef
             val lift = sin(f * PI).toFloat() * cs * 2f
-            c.save(); c.rotate(f * 720f, x, y + r * 0.6f - lift - r)
-            drawPawn(c, x, y + r * 0.6f, r, fl.p, lift)
+            c.save(); c.rotate(f * 720f, x, y + r * 0.22f - lift - r)
+            drawPawn(c, x, y + r * 0.22f, r, fl.p, lift)
             c.restore()
         }
     }

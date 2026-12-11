@@ -48,7 +48,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var threeSixes = true
     private var autoMove = true
     private var soundOn = true
-    private var musicOn = true
+    private var musicOn = false
     private lateinit var music: Music
     private var shakeOn = true
     private var instantRoll = false
@@ -86,7 +86,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         threeSixes = prefs.getBoolean("three", true)
         autoMove = prefs.getBoolean("auto", true)
         soundOn = prefs.getBoolean("sound", true)
-        musicOn = prefs.getBoolean("music", true)
+        musicOn = prefs.getBoolean("music", false)
         Palette.apply(Palette.parse(prefs.getString("colors", null)))
         shakeOn = prefs.getBoolean("shake", true)
         instantRoll = prefs.getBoolean("instant", false)
@@ -339,12 +339,19 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
 
     // ---------- avatars ----------
     private fun pickAvatar(p: Int) {
-        val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+        // Android 13+: the system photo picker (no permissions needed); older: any gallery / file app
+        val i = if (android.os.Build.VERSION.SDK_INT >= 33) Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+        else Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
         try {
             @Suppress("DEPRECATION")
-            startActivityForResult(Intent.createChooser(i, "Photo for ${PNAMES[p]}"), 100 + p)
+            startActivityForResult(i, 100 + p)
         } catch (e: Exception) {
-            Toast.makeText(this, "No photo picker on this device", Toast.LENGTH_SHORT).show()
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 100 + p)
+            } catch (e2: Exception) {
+                Toast.makeText(this, "No photo app found on this device", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -353,7 +360,10 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         val p = requestCode - 100
-        val uri = data?.data
+        if (p !in 0..3) return
+        val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        if (resultCode != RESULT_OK) return
+        if (uri == null) { Toast.makeText(this, "No photo was returned — try picking it again", Toast.LENGTH_LONG).show(); return }
         if (p in 0..3 && resultCode == RESULT_OK && uri != null) {
             Thread {
                 val bmp = Avatars.decode(this, uri)
