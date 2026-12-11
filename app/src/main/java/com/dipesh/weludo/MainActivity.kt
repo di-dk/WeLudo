@@ -53,6 +53,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var shakeOn = true
     private var instantRoll = false
     private var lowFx = false
+    private var emotesOn = true
 
     private val avatarViews = arrayOfNulls<AvatarView>(4)
     private var updateInfo: Updater.Info? = null
@@ -87,10 +88,11 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         autoMove = prefs.getBoolean("auto", true)
         soundOn = prefs.getBoolean("sound", true)
         musicOn = prefs.getBoolean("music", false)
-        Palette.apply(Palette.parse(prefs.getString("colors", null)))
+        Palette.apply(Palette.parse(prefs.getString("colors_rgb", null)))
         shakeOn = prefs.getBoolean("shake", true)
         instantRoll = prefs.getBoolean("instant", false)
         lowFx = prefs.getBoolean("lowfx", false)
+        emotesOn = prefs.getBoolean("emotes", true)
     }
 
     private fun saveSettings() {
@@ -98,7 +100,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .putString("types", types.joinToString(",") { it.name })
             .putInt("speed", speedIdx).putBoolean("safe", safeStars).putBoolean("three", threeSixes)
             .putBoolean("auto", autoMove).putBoolean("sound", soundOn).putBoolean("music", musicOn).putBoolean("shake", shakeOn)
-            .putBoolean("instant", instantRoll).putBoolean("lowfx", lowFx)
+            .putBoolean("instant", instantRoll).putBoolean("lowfx", lowFx).putBoolean("emotes", emotesOn)
             .apply()
     }
 
@@ -294,7 +296,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "✨  Effects quality: ${if (lowFx) "Low (faster)" else "High"}",
             "🔊  Sound effects: ${onOff(soundOn)}",
             "🎵  Background music: ${onOff(musicOn)}",
-            "🎨  Board colours: ${(0..3).joinToString(" · ") { PNAMES[it] }}"
+            "🎨  Board colours: ${(0..3).joinToString(" · ") { PNAMES[it] }}",
+            "😀  Emoji reactions: ${onOff(emotesOn)}"
         )
         dialog = AlertDialog.Builder(this, dialogTheme)
             .setTitle("Settings")
@@ -310,6 +313,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
                     7 -> { soundOn = !soundOn; sound.enabled = soundOn }
                     8 -> { musicOn = !musicOn; music.enabled = musicOn; if (musicOn) music.start() }
                     9 -> { sound.play("click"); showColors(); return@setItems }
+                    10 -> emotesOn = !emotesOn
                 }
                 sound.play("click")
                 saveSettings()
@@ -319,22 +323,34 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .show()
     }
 
+    private var colorScreen = false
+
     private fun showColors() {
-        val corners = arrayOf("Top-left", "Top-right", "Bottom-right", "Bottom-left")
-        val items = Array(4) { "${corners[it]}:  ${PNAMES[it]}" }
-        dialog = AlertDialog.Builder(this, dialogTheme)
-            .setTitle("Board colours — tap a corner to change its colour")
-            .setItems(items) { _, i ->
-                Palette.cycle(i)
-                prefs.edit().putString("colors", Palette.order.joinToString(",")).apply()
-                sound.play("click")
-                showMenu(); showColors()
-            }
-            .setNeutralButton("Reset") { _, _ ->
-                Palette.apply(intArrayOf(0, 1, 2, 3)); prefs.edit().remove("colors").apply(); showMenu()
-            }
-            .setPositiveButton("Done") { _, _ -> showMenu() }
-            .show()
+        dialog?.dismiss()
+        colorScreen = true
+        val root = FrameLayout(this)
+        root.addView(MenuBgView(this, true), FrameLayout.LayoutParams(-1, -1))
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(label("Board colours", 22f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(18), 0, 0) })
+        col.addView(label("Tap a corner, then pick any colour. Drag a corner onto another to swap the players.", 13f, 0xCCFFFFFF.toInt()).apply { setPadding(dp(16), dp(4), dp(16), 0) })
+        val view = ColorSetupView(this,
+            onChange = { prefs.edit().putString("colors_rgb", Palette.encode()).apply() },
+            onSwap = { a, b ->
+                val t = types[a]; types[a] = types[b]; types[b] = t
+                Avatars.swap(this, a, b); saveSettings(); sound.play("click")
+            })
+        col.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(6), dp(14), dp(20)) }
+        fun lpw(w: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w).apply { leftMargin = dp(5); rightMargin = dp(5) }
+        bar.addView(button("↺ Reset colours", 0xFF4A4790.toInt(), 15f) {
+            Palette.apply(Palette.DEFAULT.copyOf()); prefs.edit().remove("colors_rgb").apply(); view.invalidate()
+        }, lpw(1f))
+        bar.addView(button("✓ Done", 0xFF2E7D32.toInt(), 15f) { colorScreen = false; showMenu() }, lpw(1f))
+        col.addView(bar)
+        root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        immersive()
+        view.requestFocus()
     }
 
     // ---------- avatars ----------
@@ -473,8 +489,14 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             PackageInstaller.STATUS_SUCCESS -> { dialog?.dismiss(); downloading = false }
             else -> {
                 dialog?.dismiss(); downloading = false
+                val st = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
                 val m = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown error"
-                Toast.makeText(this, "Update not installed: $m", Toast.LENGTH_LONG).show()
+                if (st == PackageInstaller.STATUS_FAILURE_CONFLICT || st == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE || m.contains("signature", true)) {
+                    dialog = AlertDialog.Builder(this, dialogTheme)
+                        .setTitle("One-time reinstall needed")
+                        .setMessage("This update is signed with WeLudo's new permanent key, which is different from the copy on this device.\n\nUninstall WeLudo, then install the new version once. After that, updates install here with one tap.")
+                        .setPositiveButton("OK", null).show()
+                } else Toast.makeText(this, "Update not installed: $m", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -488,7 +510,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
 
     private fun startGame(g: Game) {
         board?.dispose()
-        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx)
+        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx, emotesOn)
         board = b
         setContentView(b)
         immersive()
@@ -590,7 +612,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     // ---------- lifecycle ----------
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (cropping) { cropping = false; showMenu() } else if (board != null) onPauseRequested() else super.onBackPressed()
+        if (cropping || colorScreen) { cropping = false; colorScreen = false; showMenu() } else if (board != null) onPauseRequested() else super.onBackPressed()
     }
 
     override fun onResume() {

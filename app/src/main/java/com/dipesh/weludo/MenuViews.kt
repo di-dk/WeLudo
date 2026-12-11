@@ -67,6 +67,19 @@ object Avatars {
         true
     } catch (e: Exception) { false }
 
+    /** Swap two players' photos (used when their colours are swapped). */
+    fun swap(ctx: Context, a: Int, b: Int) {
+        try {
+            val fa = file(ctx, a); val fb = file(ctx, b); val tmp = File(ctx.filesDir, "avatar_tmp.png")
+            tmp.delete()
+            if (fa.exists()) fa.renameTo(tmp)
+            if (fb.exists()) fb.renameTo(fa)
+            if (tmp.exists()) tmp.renameTo(fb)
+        } catch (_: Exception) {
+        }
+        loaded[a] = false; loaded[b] = false; cache[a] = null; cache[b] = null
+    }
+
     fun clear(ctx: Context, p: Int) {
         file(ctx, p).delete(); cache[p] = null; loaded[p] = true
     }
@@ -204,11 +217,15 @@ class CropView(ctx: Context, private val src: Bitmap) : View(ctx) {
 
     private fun clampPan() {
         val cx = width / 2f; val cy = height / 2f
-        tx = tx.coerceIn(cx + cr - src.width * scale, cx - cr)
-        ty = ty.coerceIn(cy + cr - src.height * scale, cy - cr)
+        // at minimum zoom rounding can make lo a hair above hi; coerceIn would throw on that
+        val loX = cx + cr - src.width * scale; val hiX = cx - cr
+        tx = if (loX <= hiX) tx.coerceIn(loX, hiX) else (loX + hiX) / 2
+        val loY = cy + cr - src.height * scale; val hiY = cy - cr
+        ty = if (loY <= hiY) ty.coerceIn(loY, hiY) else (loY + hiY) / 2
     }
 
     fun zoomBy(f: Float, fx: Float = width / 2f, fy: Float = height / 2f) {
+        if (f.isNaN() || f <= 0f || minScale <= 0f || scale <= 0f) return
         val ns = (scale * f).coerceIn(minScale, minScale * 6f)
         val k = ns / scale
         tx = fx - (fx - tx) * k; ty = fy - (fy - ty) * k
@@ -263,5 +280,214 @@ class CropView(ctx: Context, private val src: Bitmap) : View(ctx) {
         shader.setLocalMatrix(m)
         c.drawCircle(128f, 128f, 128f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader })
         return out
+    }
+}
+
+
+/**
+ * Colour setup: a mini board with the four corners. Tap a corner to select it, drag one corner
+ * onto another to swap the two players, and use the hue / shade bars or swatches for any colour.
+ */
+@SuppressLint("ViewConstructor")
+class ColorSetupView(ctx: Context, private val onChange: () -> Unit, private val onSwap: (Int, Int) -> Unit) : View(ctx) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = Color.WHITE; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+    private val quad = Array(4) { RectF() }
+    private val hueR = RectF()
+    private val toneR = RectF()
+    private val swatch = Array(Palette.PRESETS.size) { RectF() }
+    private var hueShader: Shader? = null
+    var sel = 0
+    private var editing = false
+    private var dragFrom = -1
+    private var dragging = false
+    private var downX = 0f; private var downY = 0f
+    private var curX = 0f; private var curY = 0f
+    private var grab = 0   // 0 none, 1 quadrant, 2 hue, 3 tone
+
+    init { isFocusable = true; isFocusableInTouchMode = true }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        val W = w.toFloat(); val H = h.toFloat()
+        val wide = W > H * 1.2f
+        val pad = min(W, H) * 0.05f
+        val S = if (wide) min(H - 2 * pad, W * 0.42f) else min(W - 2 * pad, H * 0.44f)
+        val left = if (wide) pad else (W - S) / 2
+        val top = if (wide) (H - S) / 2 else pad * 1.6f
+        val g = S * 0.03f; val q = (S - g) / 2
+        quad[0].set(left, top, left + q, top + q)
+        quad[1].set(left + q + g, top, left + S, top + q)
+        quad[2].set(left + q + g, top + q + g, left + S, top + S)
+        quad[3].set(left, top + q + g, left + q, top + S)
+        val cx0 = if (wide) left + S + pad * 1.5f else pad
+        val cw = if (wide) W - cx0 - pad else W - 2 * pad
+        var y = if (wide) top + S * 0.1f else top + S + pad * 1.6f
+        val bh = min(H * 0.06f, cw * 0.1f)
+        hueR.set(cx0, y, cx0 + cw, y + bh); y += bh * 2.1f
+        toneR.set(cx0, y, cx0 + cw, y + bh); y += bh * 2.0f
+        val n = swatch.size; val perRow = 7
+        val sw = min(cw / perRow, bh * 1.7f)
+        for (i in 0 until n) {
+            val col = i % perRow; val row = i / perRow
+            val x = cx0 + (cw - sw * perRow) / 2 + col * sw
+            swatch[i].set(x + sw * 0.1f, y + row * sw + sw * 0.1f, x + sw * 0.9f, y + row * sw + sw * 0.9f)
+        }
+        val hues = IntArray(13) { Color.HSVToColor(floatArrayOf(it * 30f % 360f, 1f, 1f)) }
+        hueShader = LinearGradient(hueR.left, 0f, hueR.right, 0f, hues, null, Shader.TileMode.CLAMP)
+    }
+
+    private fun hsvOf(c: Int): FloatArray { val f = FloatArray(3); Color.colorToHSV(c, f); return f }
+    private fun toneOf(c: Int): Float {
+        val f = hsvOf(c)
+        return if (f[1] >= 0.98f) ((f[2] - 0.45f) / 0.55f * 0.5f).coerceIn(0f, 0.5f) else (0.5f + (1f - f[1]) / 0.6f * 0.5f).coerceIn(0.5f, 1f)
+    }
+    private fun colorFor(hue: Float, tone: Float): Int {
+        val t = tone.coerceIn(0f, 1f)
+        val v = if (t < 0.5f) 0.45f + t / 0.5f * 0.55f else 1f
+        val s = if (t < 0.5f) 1f else 1f - (t - 0.5f) / 0.5f * 0.6f
+        return Color.HSVToColor(floatArrayOf(((hue % 360f) + 360f) % 360f, s, v))
+    }
+
+    private fun setColor(c: Int) {
+        val cols = PCOLORS.copyOf(); cols[sel] = c or 0xFF000000.toInt()
+        Palette.apply(cols); onChange(); invalidate()
+    }
+
+    private fun quadAt(x: Float, y: Float): Int { for (i in 0..3) if (quad[i].contains(x, y)) return i; return -1 }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        val x = e.x; val y = e.y
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = x; downY = y; curX = x; curY = y; dragging = false
+                val q = quadAt(x, y)
+                val hr = RectF(hueR); hr.inset(-hr.height() * 0.3f, -hr.height() * 0.8f)
+                val tr = RectF(toneR); tr.inset(-tr.height() * 0.3f, -tr.height() * 0.8f)
+                grab = when {
+                    q >= 0 -> { dragFrom = q; sel = q; 1 }
+                    hr.contains(x, y) -> 2
+                    tr.contains(x, y) -> 3
+                    else -> {
+                        for (i in swatch.indices) if (swatch[i].contains(x, y)) setColor(Palette.PRESETS[i])
+                        0
+                    }
+                }
+                if (grab >= 2) slide(x)
+                invalidate()
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                curX = x; curY = y
+                if (grab == 1 && !dragging && kotlin.math.hypot(x - downX, y - downY) > quad[0].width() * 0.12f) dragging = true
+                if (grab >= 2) slide(x)
+                invalidate()
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                if (grab == 1 && dragging) {
+                    val q = quadAt(x, y)
+                    if (q >= 0 && q != dragFrom) swapCorners(dragFrom, q)
+                }
+                grab = 0; dragging = false; dragFrom = -1; invalidate()
+            }
+        }
+        return true
+    }
+
+    private fun slide(x: Float) {
+        val cur = PCOLORS[sel]
+        if (grab == 2) {
+            val hue = ((x - hueR.left) / hueR.width()).coerceIn(0f, 1f) * 359.9f
+            setColor(colorFor(hue, toneOf(cur)))
+        } else if (grab == 3) {
+            val t = ((x - toneR.left) / toneR.width()).coerceIn(0f, 1f)
+            setColor(colorFor(hsvOf(cur)[0], t))
+        }
+    }
+
+    private fun swapCorners(a: Int, b: Int) {
+        val cols = PCOLORS.copyOf(); val t = cols[a]; cols[a] = cols[b]; cols[b] = t
+        Palette.apply(cols); onSwap(a, b); sel = b; onChange(); invalidate()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val K = android.view.KeyEvent.KEYCODE_DPAD_LEFT
+        when (keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_BUTTON_A -> { editing = !editing; invalidate(); return true }
+            K, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val d = if (keyCode == K) -1 else 1
+                if (editing) setColor(colorFor(hsvOf(PCOLORS[sel])[0] + d * 6f, toneOf(PCOLORS[sel])))
+                else { sel = intArrayOf(1, 0, 3, 2)[sel]; invalidate() }
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                val d = if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) 1 else -1
+                if (editing) { setColor(colorFor(hsvOf(PCOLORS[sel])[0], toneOf(PCOLORS[sel]) + d * 0.04f)); return true }
+                // leave the mini board downwards so the Reset / Done buttons can take focus
+                if (d == -1 && (sel == 2 || sel == 3)) return super.onKeyDown(keyCode, event)
+                sel = intArrayOf(3, 2, 1, 0)[sel]; invalidate(); return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val names = arrayOf("Top-left", "Top-right", "Bottom-right", "Bottom-left")
+        for (i in 0..3) {
+            val r = quad[i]; val rad = r.width() * 0.14f
+            val lifted = dragging && i == dragFrom
+            fill.shader = null
+            fill.color = darken(PCOLORS[i], 0.3f)
+            c.drawRoundRect(r.left, r.top + r.height() * 0.04f, r.right, r.bottom + r.height() * 0.04f, rad, rad, fill)
+            fill.color = Color.WHITE
+            fill.shader = LinearGradient(0f, r.top, 0f, r.bottom, lighten(PCOLORS[i], 0.2f), PCOLORS[i], Shader.TileMode.CLAMP)
+            fill.alpha = if (lifted) 110 else 255
+            c.drawRoundRect(r, rad, rad, fill)
+            fill.alpha = 255; fill.shader = null
+            if (!lifted) Art.drawPawn(c, r.centerX(), r.centerY() + r.height() * 0.12f, r.width() * 0.2f, i, 0f, 1f)
+            text.textSize = r.width() * 0.11f
+            text.color = if (Palette.isLight(i)) 0xFF3A2A00.toInt() else Color.WHITE
+            c.drawText(PNAMES[i], r.centerX(), r.bottom - r.height() * 0.08f, text)
+            if (i == sel) {
+                stroke.color = Color.WHITE; stroke.strokeWidth = r.width() * (if (editing) 0.07f else 0.045f)
+                c.drawRoundRect(r, rad, rad, stroke)
+            }
+        }
+        text.color = Color.WHITE
+        // hue bar
+        fill.color = Color.WHITE; fill.shader = hueShader
+        c.drawRoundRect(hueR, hueR.height() / 2, hueR.height() / 2, fill); fill.shader = null
+        val hsv = hsvOf(PCOLORS[sel])
+        knob(c, hueR.left + hsv[0] / 360f * hueR.width(), hueR.centerY(), hueR.height() * 0.75f)
+        // tone bar
+        fill.color = Color.WHITE
+        fill.shader = LinearGradient(toneR.left, 0f, toneR.right, 0f,
+            intArrayOf(colorFor(hsv[0], 0f), colorFor(hsv[0], 0.5f), colorFor(hsv[0], 1f)), null, Shader.TileMode.CLAMP)
+        c.drawRoundRect(toneR, toneR.height() / 2, toneR.height() / 2, fill); fill.shader = null
+        knob(c, toneR.left + toneOf(PCOLORS[sel]) * toneR.width(), toneR.centerY(), toneR.height() * 0.75f)
+        text.textSize = hueR.height() * 0.6f
+        c.drawText("${names[sel]} colour  ·  drag a corner onto another to swap", (hueR.left + hueR.right) / 2, hueR.top - hueR.height() * 0.55f, text)
+        // swatches
+        for (i in swatch.indices) {
+            val r = swatch[i]
+            fill.color = Palette.PRESETS[i]
+            c.drawCircle(r.centerX(), r.centerY(), r.width() / 2, fill)
+            stroke.color = Color.WHITE; stroke.strokeWidth = r.width() * 0.07f
+            c.drawCircle(r.centerX(), r.centerY(), r.width() / 2, stroke)
+        }
+        if (dragging && dragFrom >= 0) {
+            fill.color = PCOLORS[dragFrom]
+            c.drawCircle(curX, curY, quad[0].width() * 0.22f, fill)
+            stroke.color = Color.WHITE; stroke.strokeWidth = quad[0].width() * 0.03f
+            c.drawCircle(curX, curY, quad[0].width() * 0.22f, stroke)
+            Art.drawPawn(c, curX, curY + quad[0].width() * 0.05f, quad[0].width() * 0.13f, dragFrom, 0f, 1f)
+        }
+    }
+
+    private fun knob(c: Canvas, x: Float, y: Float, r: Float) {
+        fill.shader = null
+        fill.color = 0x55000000; c.drawCircle(x, y + r * 0.12f, r, fill)
+        fill.color = Color.WHITE; c.drawCircle(x, y, r, fill)
+        fill.color = PCOLORS[sel]; c.drawCircle(x, y, r * 0.72f, fill)
     }
 }

@@ -21,18 +21,30 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore signing key
+      - name: Prepare signing key
         env:
           KEYSTORE_B64: ${{ secrets.WELUDO_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.WELUDO_KEYSTORE_PASSWORD }}
+          WELUDO_SIGNING_SEED: ${{ secrets.WELUDO_SIGNING_SEED }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/weludo.jks"
             echo "WELUDO_KEYSTORE=$RUNNER_TEMP/weludo.jks" >> "$GITHUB_ENV"
+            echo "WELUDO_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "Signing with the uploaded keystore."
+          elif [ -n "$WELUDO_SIGNING_SEED" ]; then
+            pip install -q cryptography==50.0.1
+            PW=$(python3 ci/derive_key.py "$RUNNER_TEMP/weludo.p12")
+            echo "::add-mask::$PW"
+            echo "WELUDO_KEYSTORE=$RUNNER_TEMP/weludo.p12" >> "$GITHUB_ENV"
+            echo "WELUDO_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+            echo "Signing with the permanent key derived from WELUDO_SIGNING_SEED."
+          else
+            echo "::warning::No signing secret set. This build uses a throwaway key and cannot be installed over older builds."
           fi
 
       - name: Build release APK
         env:
-          WELUDO_KEYSTORE_PASSWORD: ${{ secrets.WELUDO_KEYSTORE_PASSWORD }}
           WELUDO_KEY_ALIAS: weludo
         run: |
           chmod +x gradlew

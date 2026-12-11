@@ -31,13 +31,14 @@ class Sound(ctx: Context) {
     private val rnd = Random(7)
 
     init {
-        val dir = File(ctx.filesDir, "snd_v6").apply { mkdirs() }
+        val dir = File(ctx.filesDir, "snd_v7").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
             "click" to ::click, "turn" to ::turn, "land" to ::land, "boom" to ::boom,
             "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd,
-            "collect" to ::collect, "whoosh" to ::whoosh, "fuse" to ::fuse, "start" to ::startJingle
+            "collect" to ::collect, "whoosh" to ::whoosh, "fuse" to ::fuse, "start" to ::startJingle,
+            "pop" to ::pop, "slash" to ::slash, "firework" to ::firework, "drop" to ::drop
         )
         for ((name, gen) in gens) {
             val f = File(dir, "$name.wav")
@@ -119,14 +120,16 @@ class Sound(ctx: Context) {
         val b = buf(0.55)
         addTone(b, 0.0, 0.5, 950.0, 110.0, 0.8, 4.5, 0.6)
         addNoise(b, 0.0, 0.12, 0.5, 30.0)
-        return b
+        addTone(b, 0.0, 0.25, 140.0, 60.0, 0.7, 9.0, 0.6)      // low thump under the sweep
+        return echo(b, 0.09, 0.3, 2)
     }
 
     private fun home(): FloatArray {
         val b = buf(0.9)
         val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.5)
         notes.forEachIndexed { i, f -> addTone(b, i * 0.09, 0.6, f, f, 0.45, 6.0, 0.4) }
-        return b
+        addTone(b, 0.36, 0.5, 2093.0, 2093.0, 0.18, 7.0)
+        return echo(b, 0.12, 0.38, 3)
     }
 
     private fun six(): FloatArray {
@@ -144,8 +147,10 @@ class Sound(ctx: Context) {
         for (i in n.indices) {
             addTone(b, at[i], du[i] + 0.2, n[i], n[i], 0.4, 3.0, 0.5)
             addTone(b, at[i], du[i] + 0.2, n[i] * 1.5, n[i] * 1.5, 0.12, 4.0)
+            addTone(b, at[i], du[i] + 0.2, n[i] * 0.5, n[i] * 0.5, 0.2, 3.0, 0.5)   // octave-down body
         }
-        return b
+        for (f in doubleArrayOf(523.25, 659.25, 783.99, 1046.5)) addTone(b, 0.84, 0.9, f, f, 0.16, 2.5, 0.3) // final chord
+        return echo(b, 0.14, 0.4, 3)
     }
 
     private fun bust(): FloatArray {
@@ -179,7 +184,8 @@ class Sound(ctx: Context) {
         val b = buf(0.9)
         addNoise(b, 0.0, 0.85, 1.0, 5.0)
         addTone(b, 0.0, 0.7, 120.0, 40.0, 0.9, 5.0, 0.8)
-        return b
+        addTone(b, 0.0, 0.5, 60.0, 30.0, 0.9, 4.0)
+        return echo(b, 0.11, 0.35, 3)
     }
 
     private fun fire(): FloatArray {
@@ -196,7 +202,7 @@ class Sound(ctx: Context) {
         val n = doubleArrayOf(784.0, 987.77, 1174.66, 1567.98)
         n.forEachIndexed { i, f -> addTone(b, i * 0.06, 0.4, f, f, 0.35, 8.0, 0.2) }
         addTone(b, 0.25, 0.4, 2349.3, 2349.3, 0.15, 9.0)
-        return b
+        return echo(b, 0.1, 0.35, 3)
     }
 
     private fun freeze(): FloatArray {
@@ -252,6 +258,57 @@ class Sound(ctx: Context) {
         val n = doubleArrayOf(392.0, 523.25, 659.25, 783.99, 1046.5)
         n.forEachIndexed { i, f -> addTone(b, i * 0.09, 0.6, f, f, 0.32, 5.0, 0.35) }
         addNoise(b, 0.0, 0.3, 0.15, 12.0)
+        return b
+    }
+
+    /** Adds a few decaying echoes: makes short synth sounds feel bigger and more spacious. */
+    private fun echo(b: FloatArray, delay: Double, gain: Double, taps: Int): FloatArray {
+        val d = (delay * sr).toInt()
+        val out = FloatArray(b.size + d * taps)
+        for (i in b.indices) out[i] += b[i]
+        var g = gain
+        for (k in 1..taps) {
+            for (i in b.indices) out[i + d * k] += (b[i] * g).toFloat()
+            g *= gain
+        }
+        return out
+    }
+
+    private fun pop(): FloatArray {
+        val b = buf(0.14)
+        addTone(b, 0.0, 0.12, 380.0, 1250.0, 0.8, 22.0, 0.2)
+        addNoise(b, 0.0, 0.01, 0.25, 300.0)
+        return b
+    }
+
+    private fun slash(): FloatArray {
+        val b = buf(0.3)
+        val n = (0.22 * sr).toInt()
+        var lp = 0.0
+        for (i in 0 until n) {
+            val t = i.toDouble() / n
+            lp = lp * 0.35 + (rnd.nextDouble() * 2 - 1) * 0.65
+            b[i] += (lp * 1.6 * Math.sin(Math.PI * t) * (1 - t)).toFloat()
+        }
+        addTone(b, 0.0, 0.2, 2600.0, 700.0, 0.35, 12.0, 0.2)
+        addTone(b, 0.02, 0.12, 4200.0, 3800.0, 0.15, 30.0)
+        return b
+    }
+
+    private fun firework(): FloatArray {
+        val b = buf(1.0)
+        addTone(b, 0.0, 0.16, 500.0, 1700.0, 0.25, 3.0)                 // whistle up
+        addNoise(b, 0.16, 0.5, 1.0, 9.0)                                 // burst
+        addTone(b, 0.16, 0.3, 160.0, 60.0, 0.8, 10.0, 0.6)
+        var t = 0.26
+        while (t < 0.9) { addNoise(b, t, 0.012, 0.45 * (1.0 - t), 350.0); t += 0.015 + rnd.nextDouble() * 0.045 }  // crackle
+        return echo(b, 0.13, 0.3, 2)
+    }
+
+    private fun drop(): FloatArray {
+        val b = buf(0.16)
+        addTone(b, 0.0, 0.14, 260.0, 120.0, 0.9, 28.0, 0.5)
+        addNoise(b, 0.0, 0.03, 0.5, 140.0)
         return b
     }
 

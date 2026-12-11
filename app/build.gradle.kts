@@ -22,6 +22,7 @@ android {
         if (ksFile != null && ksFile.exists()) {
             create("stable") {
                 storeFile = ksFile
+                if (ksFile.name.endsWith(".p12")) storeType = "pkcs12"
                 storePassword = System.getenv("WELUDO_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("WELUDO_KEY_ALIAS")
                 keyPassword = System.getenv("WELUDO_KEYSTORE_PASSWORD")
