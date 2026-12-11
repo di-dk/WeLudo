@@ -87,7 +87,7 @@ object Art {
     private class PawnGeo(val w: Int, val h: Int, val diff: FloatArray, val spec: FloatArray, val rim: FloatArray,
                           val ao: FloatArray, val cov: FloatArray, val ax: Float, val ay: Float, val baseW: Float)
     private var geo: PawnGeo? = null
-    private val pawnBmp = arrayOfNulls<Bitmap>(4)
+    private val pawnBmp = arrayOfNulls<Bitmap>(10)
 
     private fun buildGeo(): PawnGeo {
         val e = 50.0 * PI / 180; val D = 3.4f
@@ -219,7 +219,7 @@ object Art {
 
     // ---------- dice ----------
     private const val FS = 128
-    private val faceCache = arrayOfNulls<Bitmap>(30)   // 4 players + the purple Magic Dice (p = 4)
+    private val faceCache = arrayOfNulls<Bitmap>(66)   // 4 players + the purple Magic Dice (p = 4)
 
     fun face(p: Int, f: Int): Bitmap {
         val i = p * 6 + (f - 1)
@@ -246,7 +246,7 @@ object Art {
             else -> listOf(29f to 24f, 71f to 24f, 29f to 50f, 71f to 50f, 29f to 76f, 71f to 76f)
         }
         val pr = if (face == 1) 15f else 10.5f
-        val pc = if (p >= 4) 0xFF7B1FA2.toInt() else if (Palette.isLight(p)) darken(PCOLORS[p], 0.15f) else PCOLORS[p]
+        val pc = if (p >= 10) 0xFF7B1FA2.toInt() else if (Palette.isLight(p)) darken(PCOLORS[p], 0.15f) else PCOLORS[p]
         for ((x, y) in pips) {
             fill.color = 0x40FFFFFF
             c.drawCircle(x, y + 1.6f, pr + 1.2f, fill)

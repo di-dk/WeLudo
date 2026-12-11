@@ -25,8 +25,8 @@ import kotlin.math.sin
 
 /** Custom player photos, stored privately on this device. */
 object Avatars {
-    private val cache = arrayOfNulls<Bitmap>(4)
-    private val loaded = BooleanArray(4)
+    private val cache = arrayOfNulls<Bitmap>(10)
+    private val loaded = BooleanArray(10)
 
     private fun file(ctx: Context, p: Int) = File(ctx.filesDir, "avatar_$p.png")
     private fun libDir(ctx: Context) = File(ctx.filesDir, "avatar_lib").apply { mkdirs() }

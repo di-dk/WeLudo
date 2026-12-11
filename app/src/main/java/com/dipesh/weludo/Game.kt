@@ -101,6 +101,15 @@ object Mode {
 }
 
 class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Boolean, val powerMode: Boolean = false, val mode: Int = Mode.CLASSIC) {
+    /** Seats on the board (4 on the square board, 5–10 on the star boards). */
+    val n = types.size
+    /** Track length: 13 squares per seat. */
+    val L = 13 * n
+    /** Last track square of a token's lap (the entry to its home column); then 5 home squares, then finish. */
+    val last = L - 2
+    val finish = L + 4
+    fun tix(p: Int, rel: Int) = (13 * p + rel) % L
+
     var timeLeft = 300_000L
 
     fun fresh() = Game(types.copyOf(), safeStars, threeSixes, powerMode, mode)
@@ -110,15 +119,15 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         else -> Mode.NAME[mode] + if (powerMode) " + Power" else ""
     }
 
-    fun homeCount(p: Int) = pos[p].count { it == Board.FINISH }
-    fun aliveCount(p: Int) = pos[p].count { it != Board.DEAD && it != Board.FINISH }
+    fun homeCount(p: Int) = pos[p].count { it == finish }
+    fun aliveCount(p: Int) = pos[p].count { it != Board.DEAD && it != finish }
 
     /** 5 Minutes score: squares travelled plus 15 per cut. */
     fun score(p: Int) = pos[p].sumOf { maxOf(0, it + 1) } + kills[p] * 15
 
     /** Fill in the final ranking for everyone who has not already finished. */
     fun finalizeRanking() {
-        val act = (0..3).filter { active(it) }
+        val act = (0 until n).filter { active(it) }
         when (mode) {
             Mode.DEATH -> {
                 ranking.clear()
@@ -129,32 +138,32 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         }
     }
 
-    val pos = Array(4) { IntArray(4) { -1 } }
+    val pos = Array(n) { IntArray(4) { -1 } }
     var current = types.indexOfFirst { it != PType.OFF }.coerceAtLeast(0)
     var dice = 0
     var sixRun = 0
     val ranking = ArrayList<Int>()
     var over = false
 
-    val kills = IntArray(4)
-    val deaths = IntArray(4)
+    val kills = IntArray(n)
+    val deaths = IntArray(n)
     val tiles = HashMap<Int, Int>()        // track index -> power type
-    val shield = Array(4) { IntArray(4) }  // turns of shield left
-    val frozen = Array(4) { IntArray(4) }  // turns frozen left
-    val magic = IntArray(4)                // stored magic dice
+    val shield = Array(n) { IntArray(4) }  // turns of shield left
+    val frozen = Array(n) { IntArray(4) }  // turns frozen left
+    val magic = IntArray(n)                // stored magic dice
     val fires = HashMap<Int, IntArray>()   // burning track square -> [owner, rounds left]
 
     fun active(p: Int) = types[p] != PType.OFF
     fun done(p: Int) = when (mode) {
         Mode.QUICK -> homeCount(p) >= 2
-        Mode.DEATH -> pos[p].all { it == Board.FINISH || it == Board.DEAD }
-        else -> pos[p].all { it == Board.FINISH }
+        Mode.DEATH -> pos[p].all { it == finish || it == Board.DEAD }
+        else -> pos[p].all { it == finish }
     }
-    fun remaining() = (0..3).filter { active(it) && !done(it) }
+    fun remaining() = (0 until n).filter { active(it) && !done(it) }
 
     fun isSafe(trackIdx: Int): Boolean {
         if (!safeStars) return false
-        return trackIdx in Board.START || trackIdx in Board.STARS
+        return trackIdx % 13 == 0 || trackIdx % 13 == 8
     }
 
     fun target(p: Int, t: Int, d: Int): Int = if (pos[p][t] == -1) 0 else pos[p][t] + d
@@ -164,9 +173,9 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         when {
             r == -1 -> d == 6
             r == Board.DEAD -> false
-            r == Board.FINISH -> false
+            r == finish -> false
             frozen[p][t] > 0 -> false
-            else -> r + d <= Board.FINISH
+            else -> r + d <= finish
         }
     }
 
@@ -176,11 +185,11 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
 
     private fun enemiesOn(p: Int, ti: Int): List<IntArray> {
         val l = ArrayList<IntArray>()
-        for (q in 0..3) {
+        for (q in 0 until n) {
             if (q == p || !active(q)) continue
             for (u in 0..3) {
                 val r = pos[q][u]
-                if (r in 0..50 && Board.trackIndex(q, r) == ti && shield[q][u] == 0) l += intArrayOf(q, u, r)
+                if (r in 0..last && tix(q, r) == ti && shield[q][u] == 0) l += intArrayOf(q, u, r)
             }
         }
         return l
@@ -191,8 +200,8 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         val res = MoveResult()
         val to = target(p, t, steps)
         pos[p][t] = to
-        if (to <= 50) {
-            val ti = Board.trackIndex(p, to)
+        if (to <= last) {
+            val ti = tix(p, to)
             if (!isSafe(ti)) {
                 for (v in enemiesOn(p, ti)) { res.captured += v; sendHome(v[0], v[1]) }
             }
@@ -203,7 +212,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
             } else if (powerMode) tiles.remove(ti)?.let { ty -> trigger(p, t, ti, ty, res) }
         }
         for (v in res.captured + res.blasted) { kills[p]++; deaths[v[0]]++ }
-        if (pos[p][t] == Board.FINISH) res.reachedHome = true
+        if (pos[p][t] == finish) res.reachedHome = true
         if (res.reachedHome && done(p) && p !in ranking && mode != Mode.DEATH) { ranking += p; res.playerFinished = true }
         return res
     }
@@ -211,11 +220,11 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     private fun trigger(p: Int, t: Int, ti: Int, ty: Int, res: MoveResult) {
         res.tile = ty
         when (ty) {
-            Pw.ROCKET -> res.rocketSteps = min(6, Board.FINISH - pos[p][t])
+            Pw.ROCKET -> res.rocketSteps = min(6, finish - pos[p][t])
             Pw.SHIELD -> shield[p][t] = 3
             Pw.MAGIC -> magic[p] = min(3, magic[p] + 1)
             Pw.FIRE -> for (k in 1..6) {   // the next 6 squares burn for 3 rounds
-                val tk = (ti + k) % 52
+                val tk = (ti + k) % L
                 if (isSafe(tk)) continue
                 fires[tk] = intArrayOf(p, 3)
                 res.ignited += tk
@@ -223,7 +232,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
             }
             Pw.TNT -> {
                 for (k in -2..2) {
-                    val tk = (ti + k + 52) % 52
+                    val tk = (ti + k + L) % L
                     if (isSafe(tk)) continue
                     for (v in enemiesOn(p, tk)) { res.blasted += v; sendHome(v[0], v[1]) }
                 }
@@ -242,7 +251,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     /** Nearest unshielded enemy 1..6 squares ahead of track square ti. */
     fun fireTarget(p: Int, ti: Int): IntArray? {
         for (k in 1..6) {
-            val tk = (ti + k) % 52
+            val tk = (ti + k) % L
             if (isSafe(tk)) continue
             val e = enemiesOn(p, tk)
             if (e.isNotEmpty()) return e.maxByOrNull { it[2] }
@@ -265,8 +274,8 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
 
     fun spawnTile(rng: SecureRandom): Boolean {
         val occupied = HashSet<Int>()
-        for (q in 0..3) for (u in 0..3) { val r = pos[q][u]; if (r in 0..50) occupied += Board.trackIndex(q, r) }
-        val free = (0..51).filter { !isSafe(it) && it !in Board.START && it !in Board.STARS && it !in occupied && it !in tiles && it !in fires }
+        for (q in 0 until n) for (u in 0..3) { val r = pos[q][u]; if (r in 0..last) occupied += tix(q, r) }
+        val free = (0 until L).filter { it % 13 != 0 && it % 13 != 8 && it !in occupied && it !in tiles && it !in fires }
         if (free.isEmpty()) return false
         val total = Pw.WEIGHT.sum()
         var w = rng.nextInt(total)
@@ -277,15 +286,15 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     }
 
     fun nextPlayer() {
-        var n = current
-        for (i in 0 until 4) {
-            n = (n + 1) % 4
-            if (active(n) && !done(n)) break
+        var c = current
+        for (i in 0 until n) {
+            c = (c + 1) % n
+            if (active(c) && !done(c)) break
         }
-        current = n
+        current = c
     }
 
-    fun progress(p: Int) = pos[p].sumOf { maxOf(0, it + 1) } * 100 / (57 * 4)
+    fun progress(p: Int) = pos[p].sumOf { maxOf(0, it + 1) } * 100 / ((finish + 1) * 4)
 
     fun save(): String = listOf(
         types.joinToString(",") { it.name },
@@ -318,6 +327,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
             return try {
                 val f = s.split("|")
                 val types = f[0].split(",").map { PType.valueOf(it) }.toTypedArray()
+                if (types.size !in 4..10) return null
                 val power = f.size > 7 && f[7] == "1"
                 val g = Game(types, f[1] == "1", f[2] == "1", power, if (f.size > 15) f[14].toInt().coerceIn(0, 3) else Mode.CLASSIC)
                 if (f.size > 15) g.timeLeft = f[15].toLong()
@@ -365,7 +375,7 @@ object Bot {
             if (s > bestS) { bestS = s; bestF = f }
         }
         // only spend it on something good: a capture, getting home, or leaving the yard when stuck
-        val stuck = g.pos[p].all { it == -1 || it == Board.FINISH || it == Board.DEAD }
+        val stuck = g.pos[p].all { it == -1 || it == g.finish || it == Board.DEAD }
         return if (bestS >= 55.0 || stuck) bestF else -1
     }
 
@@ -374,16 +384,16 @@ object Bot {
         val to = g.target(p, t, d)
         var s = 0.0
         if (from == -1) s += 45.0
-        if (to == Board.FINISH) s += 60.0
-        if (from <= 50 && to > 50) s += 30.0
-        if (to <= 50) {
-            val ti = Board.trackIndex(p, to)
+        if (to == g.finish) s += 60.0
+        if (from <= g.last && to > g.last) s += 30.0
+        if (to <= g.last) {
+            val ti = g.tix(p, to)
             if (!g.isSafe(ti)) {
-                for (q in 0..3) {
+                for (q in 0 until g.n) {
                     if (q == p || !g.active(q)) continue
                     for (u in 0..3) {
                         val r = g.pos[q][u]
-                        if (r in 0..50 && Board.trackIndex(q, r) == ti && g.shield[q][u] == 0) s += 55.0 + r * 0.8
+                        if (r in 0..g.last && g.tix(q, r) == ti && g.shield[q][u] == 0) s += 55.0 + r * 0.8
                     }
                 }
             } else s += 14.0
@@ -402,8 +412,8 @@ object Bot {
             if (g.shield[p][t] == 0) s -= danger(g, p, ti) * 26.0
             g.fires[ti]?.let { if (it[0] != p && g.shield[p][t] == 0) s -= 70.0 + to * 0.8 }
         }
-        if (from in 0..50 && g.shield[p][t] == 0) {
-            val fi = Board.trackIndex(p, from)
+        if (from in 0..g.last && g.shield[p][t] == 0) {
+            val fi = g.tix(p, from)
             s += danger(g, p, fi) * 22.0 + from * 0.15
         }
         s += to * 0.12
@@ -413,12 +423,12 @@ object Bot {
     fun danger(g: Game, p: Int, ti: Int): Int {
         if (g.isSafe(ti)) return 0
         var n = 0
-        for (q in 0..3) {
+        for (q in 0 until g.n) {
             if (q == p || !g.active(q)) continue
-            val rt = (ti - Board.START[q] + 52) % 52
+            val rt = (ti - 13 * q + g.L) % g.L
             for (u in 0..3) {
                 val r = g.pos[q][u]
-                if (r in 0..50 && rt <= 50 && rt - r in 1..6 && g.frozen[q][u] == 0) n++
+                if (r in 0..g.last && rt <= g.last && rt - r in 1..6 && g.frozen[q][u] == 0) n++
                 if (r == -1 && rt == 0) n++
             }
         }

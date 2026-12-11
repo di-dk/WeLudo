@@ -40,7 +40,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var sensors: SensorManager? = null
     private var lastShake = 0L
 
-    private val types = arrayOf(PType.HUMAN, PType.BOT, PType.BOT, PType.BOT)
+    private val types = Array(10) { if (it == 0) PType.HUMAN else PType.BOT }
+    private var seats = 4   // 4 = square board, 5..10 = star boards
     private val speedNames = arrayOf("Slow", "Normal", "Fast", "Turbo")
     private val speedVals = floatArrayOf(1.5f, 1f, 0.6f, 0.35f)
     private var speedIdx = 1
@@ -56,7 +57,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var emotesOn = true
     private var powerAll = false
 
-    private val avatarViews = arrayOfNulls<AvatarView>(4)
+    private val avatarViews = arrayOfNulls<AvatarView>(10)
     private var updateInfo: Updater.Info? = null
     private var updateBtn: TextView? = null
     private var downloading = false
@@ -81,7 +82,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     // ---------- settings ----------
     private fun loadSettings() {
         prefs.getString("types", null)?.split(",")?.forEachIndexed { i, s ->
-            if (i < 4) runCatching { types[i] = PType.valueOf(s) }
+            if (i < 10) runCatching { types[i] = PType.valueOf(s) }
         }
         speedIdx = prefs.getInt("speed", 1).coerceIn(0, 3)
         safeStars = prefs.getBoolean("safe", true)
@@ -95,6 +96,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         lowFx = prefs.getBoolean("lowfx", false)
         emotesOn = prefs.getBoolean("emotes", true)
         powerAll = prefs.getBoolean("powerAll", false)
+        seats = prefs.getInt("seats", 4).coerceIn(4, 10)
     }
 
     private fun saveSettings() {
@@ -245,7 +247,11 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         // players card
         right.addView(sectionTitle("PLAYERS"), lp(if (wide) 4 else 22))
         val pc = card()
-        for (p in 0..3) {
+        right.addView(button("👥  Board: $seats seats  ·  tap to change (4–10)", 0xFF4A4790.toInt(), 15f) {
+            seats = if (seats >= 10) 4 else seats + 1
+            prefs.edit().putInt("seats", seats).apply(); showMenu()
+        }, lp(8))
+        for (p in 0 until seats) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
@@ -547,10 +553,10 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     }
 
     private fun newGame(power: Boolean, mode: Int = Mode.CLASSIC) {
-        if (types.count { it != PType.OFF } < 2) {
+        if (types.take(seats).count { it != PType.OFF } < 2) {
             Toast.makeText(this, "Pick at least 2 players", Toast.LENGTH_SHORT).show(); return
         }
-        startGame(Game(types.copyOf(), safeStars && mode != Mode.DEATH, threeSixes, power, mode))
+        startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, power, mode))
     }
 
     private fun startGame(g: Game) {
@@ -642,6 +648,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "• Star and start squares are safe: no one can be cut there (option).",
             "• Get a token home with an exact roll for a bonus roll.",
             "• First to bring all 4 tokens home wins; play continues for 2nd and 3rd.",
+            "",
+            "Boards: 4 seats is the classic square board; 5 to 10 seats use a star board with one arm per player.",
             "",
             "Modes",
             "• Quick: first to get 2 tokens home wins.",

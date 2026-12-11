@@ -32,10 +32,12 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 /** Player colours: any custom colour per corner. */
 object Palette {
-    val DEFAULT = intArrayOf(0xFFF0443A.toInt(), 0xFF22C230.toInt(), 0xFFFFD02E.toInt(), 0xFF1E9BF0.toInt())
+    val DEFAULT = intArrayOf(0xFFF0443A.toInt(), 0xFF22C230.toInt(), 0xFFFFD02E.toInt(), 0xFF1E9BF0.toInt(), 0xFF9C4DF4.toInt(),
+        0xFFFF8A1F.toInt(), 0xFFFF4FA3.toInt(), 0xFF14C8B4.toInt(), 0xFF8D6E63.toInt(), 0xFF607D8B.toInt())
     val PRESETS = intArrayOf(
         0xFFF0443A.toInt(), 0xFFFF8A1F.toInt(), 0xFFFFD02E.toInt(), 0xFF9BD32A.toInt(), 0xFF22C230.toInt(), 0xFF14C8B4.toInt(), 0xFF22C7F0.toInt(),
         0xFF1E9BF0.toInt(), 0xFF5C6BF2.toInt(), 0xFF9C4DF4.toInt(), 0xFFFF4FA3.toInt(), 0xFF8D6E63.toInt(), 0xFF607D8B.toInt(), 0xFF37474F.toInt()
@@ -43,7 +45,9 @@ object Palette {
 
     fun parse(s: String?): IntArray {
         val v = s?.split(",")?.mapNotNull { it.trim().toLongOrNull()?.toInt() } ?: return DEFAULT.copyOf()
-        return if (v.size == 4) IntArray(4) { v[it] or 0xFF000000.toInt() } else DEFAULT.copyOf()
+        val out = DEFAULT.copyOf()
+        if (v.size in 4..10) for (i in v.indices) out[i] = v[i] or 0xFF000000.toInt()
+        return out
     }
 
     fun encode(): String = PCOLORS.joinToString(",")
@@ -77,7 +81,7 @@ object Palette {
 
     fun apply(c: IntArray) {
         val used = HashMap<String, Int>()
-        for (i in 0..3) {
+        for (i in 0 until minOf(c.size, 10)) {
             val col = c[i] or 0xFF000000.toInt()
             PCOLORS[i] = col; PLIGHT[i] = lighten(col, 0.45f); PDARK[i] = darken(col, 0.32f)
             val base = nameOf(col)
@@ -88,10 +92,10 @@ object Palette {
     }
 }
 
-val PCOLORS = intArrayOf(0xFFF0443A.toInt(), 0xFF22C230.toInt(), 0xFFFFD02E.toInt(), 0xFF1E9BF0.toInt())
-val PLIGHT = intArrayOf(0xFFFF8A80.toInt(), 0xFF7EE787.toInt(), 0xFFFFE98A.toInt(), 0xFF80CCFF.toInt())
-val PDARK = intArrayOf(0xFFB0201A.toInt(), 0xFF138A1E.toInt(), 0xFFD69A00.toInt(), 0xFF0B66B0.toInt())
-val PNAMES = arrayOf("Red", "Green", "Yellow", "Blue")
+val PCOLORS = Palette.DEFAULT.copyOf()
+val PLIGHT = IntArray(10) { lighten(Palette.DEFAULT[it], 0.45f) }
+val PDARK = IntArray(10) { darken(Palette.DEFAULT[it], 0.32f) }
+val PNAMES = arrayOf("Red", "Green", "Yellow", "Blue", "Purple", "Orange", "Pink", "Teal", "Brown", "Slate")
 
 fun ordinal(n: Int) = when (n) { 1 -> "1st"; 2 -> "2nd"; 3 -> "3rd"; else -> "${n}th" }
 
@@ -160,8 +164,14 @@ class BoardView(
     private var bx = 0f; private var by = 0f; private var bs = 0f; private var cs = 0f
     private var vw = 0f; private var vh = 0f
     private var B = 0f
-    private val boxR = Array(4) { RectF() }
-    private val magicR = Array(4) { RectF() }
+    private val boxR = Array(10) { RectF() }
+    private val magicR = Array(10) { RectF() }
+    private val np = game.n
+    /** 5+ seats: star board laid out with angles instead of the square grid. */
+    private val polar = np > 4
+    private val ux = FloatArray(10); private val uy = FloatArray(10)   // arm directions (outward)
+    private val yx = FloatArray(10); private val yy = FloatArray(10)   // yard centres
+    private var R0 = 0f; private var pcx = 0f; private var pcy = 0f; private var yardRad = 0f
     private val pauseR = RectF()
     private val pickR = Array(6) { RectF() }
     private var cache: Bitmap? = null
@@ -220,12 +230,12 @@ class BoardView(
     private fun fx(n: Int) = if (lowFx) max(1, n / 2) else n
 
     private class Emote(val icon: String, val start: Long)
-    private val emoteOf = arrayOfNulls<Emote>(4)
+    private val emoteOf = arrayOfNulls<Emote>(10)
     private var lastEmoteSound = 0L
     private class Slash(val x: Float, val y: Float, val start: Long, val color: Int)
     private val slashes = ArrayList<Slash>()
     private var introStart = 0L
-    private var introLanded = 0
+    private var introLanded = 0L
     private var shineStart = 0L
     private class Aura(val p: Int, val t: Int, val kind: Int, val start: Long, val dur: Long)   // 0 fire, 1 gold swirl, 2 shield rising
     private val auras = ArrayList<Aura>()
@@ -273,7 +283,7 @@ class BoardView(
             }
             Pw.MAGIC -> {
                 val rot = M3.mul(M3.tilt(), M3.mul(M3.ry(t * 2.2), M3.rx(t * 1.3)))
-                Art.drawDice3D(c, x, y - s * 0.32f, s * 0.25f, rot, 4, 0f)
+                Art.drawDice3D(c, x, y - s * 0.32f, s * 0.25f, rot, 10, 0f)
                 for (i in 0..2) {
                     val a = t * 3 + i * 2.094
                     star(c, x + (cos(a) * s * 0.55f).toFloat(), y - s * 0.32f + (sin(a) * s * 0.22f).toFloat(), s * 0.1f, 0xFFFFF59D.toInt())
@@ -329,7 +339,7 @@ class BoardView(
     private var punchY = 0f
     private var timeUp = false
     private var raysPath: Path? = null
-    private val bgShaders = arrayOfNulls<Shader>(4)
+    private val bgShaders = arrayOfNulls<Shader>(10)
     private var bgCur = game.current
     private var bgPrev = game.current
     private var bgT = 0L
@@ -359,14 +369,14 @@ class BoardView(
 
     /** A player's automatic emoji reaction (speech bubble by their box). */
     private fun emote(p: Int, icon: String, delay: Long = 0) {
-        if (!emotes || p !in 0..3 || !game.active(p)) return
+        if (!emotes || p !in 0 until np || !game.active(p)) return
         emoteOf[p] = Emote(icon, now() + delay)
         val n = now()
         if (n - lastEmoteSound > 250) { lastEmoteSound = n; sound.play("pop", 0.9f + vis.nextFloat() * 0.3f, 0.5f) }
     }
 
     private fun emoteOthers(p: Int, icon: () -> String) {
-        for (q in 0..3) if (q != p && game.active(q) && !game.done(q)) emote(q, icon(), 250L + vis.nextInt(400))
+        for (q in 0 until np) if (q != p && game.active(q) && !game.done(q)) emote(q, icon(), 250L + vis.nextInt(400))
     }
 
     private fun boxCenter(p: Int) = PointF(boxR[p].centerX(), boxR[p].centerY())
@@ -375,7 +385,7 @@ class BoardView(
     private fun fireworks(count: Int) {
         for (i in 0 until count) after(i * 260L) {
             val at = PointF(bx + bs * (0.15f + vis.nextFloat() * 0.7f), by + bs * (0.12f + vis.nextFloat() * 0.5f))
-            val col = PCOLORS[vis.nextInt(4)]
+            val col = PCOLORS[vis.nextInt(np)]
             burst(at, col, 46); sparkle(at, Color.WHITE, 14)
             rings += Ring(at.x, at.y, now(), 600, col, cs * 3.2f)
             sound.play("firework", 0.85f + vis.nextFloat() * 0.4f, 0.8f)
@@ -400,7 +410,7 @@ class BoardView(
     private var msgColor = Color.WHITE
     private var msgStart = 0L
 
-    private val drawn = arrayOfNulls<PointF>(16)
+    private val drawn = arrayOfNulls<PointF>(40)
 
     // ---------- paints ----------
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -424,7 +434,9 @@ class BoardView(
         val landscape = W > H * 1.1f
         val m = min(W, H) * 0.02f
         val fit = 15f / 15.5f   // leave room for the thin frame around the board
-        if (landscape) {
+        if (polar) {
+            layoutPolar(W, H, landscape, m, fit)
+        } else if (landscape) {
             bs = min(H * fit, W * 0.64f)
             bx = (W - bs) / 2; by = (H - bs) / 2
             B = min(bs * 0.17f, bx * 0.42f)
@@ -446,26 +458,81 @@ class BoardView(
             val ps = B * 0.44f
             pauseR.set(W - m - ps, m, W - m, m + ps)   // tucked into the top-right corner
         }
-        cs = bs / 15f
-        for (p in 0..3) {
+        if (!polar) cs = bs / 15f
+        for (p in 0 until np) {
             val r = boxR[p]; val s = B * 0.36f
             magicR[p].set(r.right - s * 0.7f, r.top - s * 0.3f, r.right + s * 0.3f, r.top + s * 0.7f)
         }
         bgShader = RadialGradient(W / 2, H * 0.45f, max(W, H) * 0.8f,
             intArrayOf(0xFF7C6BFF.toInt(), 0xFF4B3FD6.toInt(), 0xFF24127A.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         raysPath = null
-        for (p in 0..3) bgShaders[p] = RadialGradient(W / 2, H * 0.45f, max(W, H) * 0.8f,
+        for (p in 0 until np) bgShaders[p] = RadialGradient(W / 2, H * 0.45f, max(W, H) * 0.8f,
             intArrayOf(darken(PCOLORS[p], 0.22f), darken(PCOLORS[p], 0.52f), darken(PCOLORS[p], 0.8f)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         buildCache()
     }
 
     // ---------- geometry ----------
     private fun cellCenter(c: IntArray) = PointF(bx + (c[0] + 0.5f) * cs, by + (c[1] + 0.5f) * cs)
+    private fun layoutPolar(W: Float, H: Float, landscape: Boolean, m: Float, fit: Float) {
+        val first = (np + 1) / 2
+        if (landscape) {   // player chips in a column each side of the board
+            bs = min(H * fit, W * 0.64f)
+            bx = (W - bs) / 2; by = (H - bs) / 2
+            B = min(bx * 0.5f, H / (first * 1.6f))
+            for (p in 0 until np) {
+                val leftCol = p < first
+                val idx = if (leftCol) p else p - first
+                val cnt = if (leftCol) first else np - first
+                val cy = H / cnt * (idx + 0.5f) - B * 0.22f
+                val cx = if (leftCol) bx / 2 else W - bx / 2
+                boxR[p].set(cx - B / 2, cy - B / 2, cx + B / 2, cy + B / 2)
+            }
+        } else {           // player chips in a row above and a row below the board
+            bs = min(W * fit, H * 0.7f)
+            bx = (W - bs) / 2; by = (H - bs) / 2
+            B = min(W / 6.4f, (by - 3 * m) / 1.5f)
+            for (p in 0 until np) {
+                val top = p < first
+                val idx = if (top) p else p - first
+                val cnt = if (top) first else np - first
+                val cx = W / cnt * (idx + 0.5f)
+                val topY = if (top) by - m - B * 1.5f else by + bs + m
+                boxR[p].set(cx - B / 2, topY, cx + B / 2, topY + B)
+            }
+        }
+        val ps = B * 0.44f
+        pauseR.set(W - m - ps, m, W - m, m + ps)
+        val k = (1.5 / tan(PI / np)).toFloat()      // centre polygon apothem, in cells
+        cs = bs / (2.04f * (k + 6f))
+        R0 = k * cs; pcx = bx + bs / 2; pcy = by + bs / 2
+        val sv = sin(PI / np).toFloat()
+        val dY = (R0 + 7.5f * cs) / (1f + sv)
+        yardRad = (dY * sv - 1.5f * cs) * 0.93f
+        for (q in 0 until np) {
+            val a = PI + 2 * PI * q / np
+            ux[q] = cos(a).toFloat(); uy[q] = sin(a).toFloat()
+            val b = a + PI / np
+            yx[q] = pcx + (cos(b) * dY).toFloat(); yy[q] = pcy + (sin(b) * dY).toFloat()
+        }
+    }
+
+    /** Cell on arm q of the star board: i = 0 (outer end) .. 5 (next to the centre); j = lane (-1 outward, 0 home, 1 inward). */
+    private fun armPt(q: Int, i: Int, j: Int): PointF {
+        val d = R0 + (5.5f - i) * cs
+        return PointF(pcx + ux[q] * d - uy[q] * j * cs, pcy + uy[q] * d + ux[q] * j * cs)
+    }
+
+    private fun homePt(p: Int, k: Int): PointF = if (polar) armPt(p, k, 0) else cellCenter(Board.homeCell(p, k))
+
     private fun yardSlot(p: Int, t: Int): PointF {
+        if (polar) {
+            val off = yardRad * 0.42f
+            return PointF(yx[p] + ((t % 2) - 0.5f) * 2f * off, yy[p] + ((t / 2) - 0.5f) * 2f * off)
+        }
         val o = YARD[p]
         return PointF(bx + (o[0] + 2.2f + (t % 2) * 1.6f) * cs, by + (o[1] + 2.2f + (t / 2) * 1.6f) * cs)
     }
-    private fun finishSpot(p: Int): PointF = when (p) {
+    private fun finishSpot(p: Int): PointF = if (polar) PointF(pcx + ux[p] * R0 * 0.55f, pcy + uy[p] * R0 * 0.55f) else when (p) {
         0 -> PointF(bx + 6.6f * cs, by + 7.5f * cs)
         1 -> PointF(bx + 7.5f * cs, by + 6.6f * cs)
         2 -> PointF(bx + 8.4f * cs, by + 7.5f * cs)
@@ -473,22 +540,34 @@ class BoardView(
     }
     private fun posOf(p: Int, rel: Int, t: Int): PointF = when {
         rel < 0 -> yardSlot(p, t)
-        rel >= Board.FINISH -> finishSpot(p)
-        else -> cellCenter(Board.cell(p, rel))
+        rel >= game.finish -> finishSpot(p)
+        rel <= game.last -> trackPt(game.tix(p, rel))
+        else -> homePt(p, rel - game.last)
     }
-    private fun trackPt(ti: Int) = cellCenter(Board.TRACK[ti])
-    private fun yardRect(p: Int): RectF { val o = YARD[p]; return RectF(bx + o[0] * cs, by + o[1] * cs, bx + (o[0] + 6) * cs, by + (o[1] + 6) * cs) }
+    private fun trackPt(ti: Int): PointF {
+        if (!polar) return cellCenter(Board.TRACK[ti])
+        val seg = ti / 13; val o = ti % 13; val nxt = (seg + 1) % np
+        return when {
+            o <= 4 -> armPt(seg, o + 1, 1)        // inward lane of the owner's arm
+            o <= 10 -> armPt(nxt, 10 - o, -1)     // outward lane of the next arm
+            o == 11 -> armPt(nxt, 0, 0)           // outer middle square: entry to that arm's home column
+            else -> armPt(nxt, 0, 1)
+        }
+    }
+    private fun yardRect(p: Int): RectF {
+        if (polar) return RectF(yx[p] - yardRad, yy[p] - yardRad, yx[p] + yardRad, yy[p] + yardRad)
+        val o = YARD[p]; return RectF(bx + o[0] * cs, by + o[1] * cs, bx + (o[0] + 6) * cs, by + (o[1] + 6) * cs) }
 
     // ---------- turn flow ----------
     fun start() {
         if (game.over) return
         sound.play("start")
         if (game.pos.all { r -> r.all { it == -1 } }) {
-            introStart = now(); introLanded = 0
+            introStart = now(); introLanded = 0L
             message("Let's play!", Color.WHITE)
         }
         if (game.powerMode && game.tiles.isEmpty() && game.pos.all { r -> r.all { it == -1 } }) {
-            repeat(4) { game.spawnTile(rng) }
+            repeat(np) { game.spawnTile(rng) }
         }
         startTurn(false)
     }
@@ -499,7 +578,7 @@ class BoardView(
         val p = game.current
         if (newTurn) {
             game.beginTurn(p)
-            if (game.powerMode && game.tiles.size < 5 && rng.nextInt(100) < 60) {
+            if (game.powerMode && game.tiles.size < 5 * np / 4 && rng.nextInt(100) < 60) {
                 val before = game.tiles.keys.toSet()
                 if (game.spawnTile(rng)) {
                     game.tiles.keys.firstOrNull { it !in before }?.let { ti ->
@@ -668,7 +747,7 @@ class BoardView(
 
         if (res.tile >= 0) { powerPop(res.tile, landPt); sound.play("collect", 1f, 0.7f); burstLines(landPt, powerCols[res.tile], cs * 2.8f); burstLines(landPt, Color.WHITE, cs * 1.8f, 120) }
         when (res.tile) {
-            Pw.ROCKET -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until Board.FINISH) {
+            Pw.ROCKET -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until game.finish) {
                 val cur = game.pos[p][t]
                 sound.play("rocket")
                 debris(landPt, 12); sunRays(landPt, 0xFFFF9800.toInt(), 700, cs * 2.4f)
@@ -795,7 +874,7 @@ class BoardView(
             flyHome(p, t, landPt, 250)
             message("🔥 ${PNAMES[p]} walked into the fire!", 0xFFFF7043.toInt())
             emote(p, pick("🥵", "😱", "😭"))
-            if (res.burnOwner in 0..3) emote(res.burnOwner, pick("😈", "🔥", "😎"), 300)
+            if (res.burnOwner >= 0) emote(res.burnOwner, pick("😈", "🔥", "😎"), 300)
             wait = max(wait, 1200)
         }
         acc.hit = acc.hit || res.captured.isNotEmpty() || res.blasted.isNotEmpty()
@@ -1014,7 +1093,7 @@ class BoardView(
 
     private fun confetti() {
         repeat(fx(160)) {
-            val c = PCOLORS[vis.nextInt(4)]
+            val c = PCOLORS[vis.nextInt(np)]
             val life = 2.6f + vis.nextFloat() * 1.2f
             parts += Particle(bx + vis.nextFloat() * bs, by - cs * (1f + vis.nextFloat() * 4f), (vis.nextFloat() - 0.5f) * cs * 4f,
                 cs * (2f + vis.nextFloat() * 5f), if (vis.nextInt(5) == 0) Color.WHITE else c, vis.nextFloat() * 360f,
@@ -1094,8 +1173,76 @@ class BoardView(
     }
 
     // ---------- static board ----------
+    /** Static artwork for the 5–10 seat star board. */
+    private fun buildCachePolar() {
+        val pad = (cs * 0.5f).toInt()
+        val size = bs.toInt() + pad * 2
+        cache?.recycle()
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.translate(pad - bx, pad - by)
+        val rout = bs / 2f
+        val sweep = 360f / np
+        fill.shader = null
+        // coloured rim: one wedge per player, then the playing surface
+        val oval = RectF(pcx - rout, pcy - rout, pcx + rout, pcy + rout)
+        for (q in 0 until np) { fill.color = PCOLORS[q]; c.drawArc(oval, 180f + sweep * q, sweep + 0.5f, true, fill) }
+        fill.color = Color.WHITE; c.drawCircle(pcx, pcy, rout - cs * 0.2f, fill)
+        fill.color = 0xFFF3F0FF.toInt(); c.drawCircle(pcx, pcy, rout - cs * 0.3f, fill)
+        // yards
+        for (q in 0 until np) {
+            val x = yx[q]; val y = yy[q]
+            fill.color = darken(PCOLORS[q], 0.25f); c.drawCircle(x, y + cs * 0.1f, yardRad, fill)
+            fill.color = PCOLORS[q]; c.drawCircle(x, y, yardRad, fill)
+            fill.color = darken(PCOLORS[q], 0.12f); c.drawCircle(x, y, yardRad * 0.84f, fill)
+            fill.color = lighten(PCOLORS[q], 0.12f); c.drawCircle(x, y + cs * 0.04f, yardRad * 0.8f, fill)
+            for (t in 0..3) {
+                val sp = yardSlot(q, t)
+                fill.color = darken(PCOLORS[q], 0.1f); c.drawCircle(sp.x, sp.y + cs * 0.04f, cs * 0.44f, fill)
+                fill.color = lighten(PCOLORS[q], 0.35f); c.drawCircle(sp.x, sp.y, cs * 0.4f, fill)
+            }
+        }
+        // arms: 3 lanes x 6 squares each, rotated to the arm's direction
+        for (q in 0 until np) {
+            val deg = 180f + sweep * q
+            for (i in 0..5) for (j in -1..1) {
+                val pt = armPt(q, i, j)
+                val own = (j == 0 && i >= 1) || (j == 1 && i == 1)
+                val col = if (own) PCOLORS[q] else lighten(PCOLORS[q], 0.84f)
+                val h = cs * 0.47f
+                c.save(); c.rotate(deg, pt.x, pt.y)
+                fill.color = darken(col, 0.2f); c.drawRoundRect(pt.x - h, pt.y - h, pt.x + h, pt.y + h, cs * 0.12f, cs * 0.12f, fill)
+                fill.color = col; c.drawRoundRect(pt.x - h * 0.9f, pt.y - h * 0.9f, pt.x + h * 0.9f, pt.y + h * 0.9f, cs * 0.1f, cs * 0.1f, fill)
+                c.restore()
+            }
+            // arrow on the entry square, pointing into the home column
+            val e = armPt(q, 0, 0)
+            c.save(); c.rotate(deg, e.x, e.y)
+            val arrow = Path().apply { moveTo(e.x - cs * 0.3f, e.y); lineTo(e.x + cs * 0.16f, e.y - cs * 0.26f); lineTo(e.x + cs * 0.16f, e.y + cs * 0.26f); close() }
+            fill.color = PCOLORS[q]; c.drawPath(arrow, fill)
+            c.restore()
+        }
+        if (game.safeStars) for (q in 0 until np) {
+            val sp = armPt(q, 1, 1)
+            drawStar(c, sp.x, sp.y, cs * 0.3f, Color.WHITE, darken(PCOLORS[q], 0.2f))
+            val st = trackPt(13 * q + 8)
+            val oc = PCOLORS[(q + 1) % np]
+            drawStar(c, st.x, st.y, cs * 0.3f, oc, darken(oc, 0.3f))
+        }
+        // centre polygon: one triangle per player
+        for (q in 0 until np) {
+            val ex = pcx + ux[q] * R0; val ey = pcy + uy[q] * R0
+            val wx = -uy[q] * cs * 1.5f; val wy = ux[q] * cs * 1.5f
+            val tri = Path().apply { moveTo(pcx, pcy); lineTo(ex + wx, ey + wy); lineTo(ex - wx, ey - wy); close() }
+            fill.color = lighten(PCOLORS[q], 0.12f); c.drawPath(tri, fill)
+            stroke.color = 0x99FFFFFF.toInt(); stroke.strokeWidth = cs * 0.05f; c.drawPath(tri, stroke)
+        }
+        cache = bmp
+    }
+
     private fun buildCache() {
         if (bs <= 0f) return
+        if (polar) { buildCachePolar(); return }
         val pad = (cs * 0.5f).toInt()
         val size = bs.toInt() + pad * 2
         cache?.recycle()
@@ -1259,7 +1406,8 @@ class BoardView(
         }
 
         fill.color = 0x55000000
-        c.drawRoundRect(bx - cs * 0.2f, by + cs * 0.1f, bx + bs + cs * 0.4f, by + bs + cs * 0.75f, cs * 0.8f, cs * 0.8f, fill)
+        if (polar) c.drawCircle(pcx + cs * 0.1f, pcy + cs * 0.4f, bs / 2f, fill)
+        else c.drawRoundRect(bx - cs * 0.2f, by + cs * 0.1f, bx + bs + cs * 0.4f, by + bs + cs * 0.75f, cs * 0.8f, cs * 0.8f, fill)
         cache?.let { c.drawBitmap(it, bx - (cs * 0.5f).toInt(), by - (cs * 0.5f).toInt(), bmpPaint) }
         drawShine(c, n)
         drawAmbient(c, n, pulse)
@@ -1276,7 +1424,7 @@ class BoardView(
         c.restore()
         drawFlashes(c, n)
 
-        for (p in 0..3) drawBox(c, p, n, pulse)
+        for (p in 0 until np) drawBox(c, p, n, pulse)
         drawFlyingDice(c, n)
         drawEmotes(c, n)
         drawPause(c)
@@ -1317,7 +1465,34 @@ class BoardView(
         }
     }
 
+    private fun statText(p: Int): String {
+        val rank = game.ranking.indexOf(p)
+        return when {
+            rank >= 0 -> "🏆 ${ordinal(rank + 1)}"
+            game.mode == Mode.TIMED -> "★ ${game.score(p)}"
+            game.mode == Mode.DEATH -> "♥ ${game.aliveCount(p)}  ⌂ ${game.homeCount(p)}"
+            game.mode == Mode.QUICK -> "⌂ ${game.homeCount(p)}/2"
+            else -> "${game.progress(p)}%"
+        }
+    }
+
     private fun drawYardOverlays(c: Canvas, pulse: Float) {
+        if (polar) {
+            for (p in 0 until np) {
+                fill.shader = null
+                if (!game.active(p)) { fill.color = 0x99000000.toInt(); c.drawCircle(yx[p], yy[p], yardRad, fill); continue }
+                for (t in 0..3) if (game.pos[p][t] == Board.DEAD) {
+                    val ys = yardSlot(p, t); emoji.textSize = cs * 0.62f
+                    c.drawText("💀", ys.x, ys.y + cs * 0.22f, emoji)
+                }
+                if (p == game.current && phase != Phase.OVER) {
+                    stroke.color = withAlpha(Color.WHITE, (110 + 145 * pulse).toInt())
+                    stroke.strokeWidth = cs * (0.1f + 0.08f * pulse)
+                    c.drawCircle(yx[p], yy[p], yardRad * 0.95f, stroke)
+                }
+            }
+            return
+        }
         for (p in 0..3) {
             val r = yardRect(p)
             val top = p == 0 || p == 1
@@ -1410,7 +1585,7 @@ class BoardView(
         flies.removeAll { n > it.start + it.dur }
         auras.removeAll { n > it.start + it.dur }
         val groups = LinkedHashMap<Long, MutableList<IntArray>>()
-        for (p in 0..3) {
+        for (p in 0 until np) {
             if (!game.active(p)) continue
             for (t in 0..3) {
                 drawn[p * 4 + t] = null
@@ -1421,8 +1596,9 @@ class BoardView(
                 if (rel == Board.DEAD) continue
                 val key = when {
                     rel < 0 -> 1000L + p * 10 + t
-                    rel >= Board.FINISH -> 2000L + p
-                    else -> { val cc = Board.cell(p, rel); (cc[0] * 100 + cc[1]).toLong() }
+                    rel >= game.finish -> 2000L + p
+                    rel <= game.last -> 5000L + game.tix(p, rel)
+                    else -> 9000L + p * 10 + (rel - game.last)
                 }
                 groups.getOrPut(key) { ArrayList() }.add(intArrayOf(p, t))
             }
@@ -1440,7 +1616,7 @@ class BoardView(
         }
         for ((key, g) in groups) {
             val cnt = g.size
-            val finished = key in 2000L..2003L
+            val finished = key in 2000L..2009L
             val sc = when { finished -> 0.55f; cnt == 1 -> 1f; cnt == 2 -> 0.78f; else -> 0.64f }
             g.forEachIndexed { i, pt ->
                 val p = pt[0]; val t = pt[1]
@@ -1464,13 +1640,13 @@ class BoardView(
                     val local = ((n - introStart) - (p * 4 + t) * 55L) / 520f
                     if (local < 0f) return@forEachIndexed          // not dropped in yet
                     if (local < 1f) lift = (1f - bounceOut(local)) * cs * 7f
-                    val bit = 1 shl (p * 4 + t)
-                    if (local >= 0.36f && introLanded and bit == 0) { introLanded = introLanded or bit; sound.play("drop", 0.8f + (p * 4 + t) * 0.03f, 0.45f); puff(PointF(x, ground), 3) }
+                    val bit = 1L shl (p * 4 + t)
+                    if (local >= 0.36f && (introLanded and bit) == 0L) { introLanded = introLanded or bit; sound.play("drop", 0.8f + (p * 4 + t) * 0.03f, 0.45f); puff(PointF(x, ground), 3) }
                 }
                 list += TD(x, ground, rr, p, t, lift, movable)
             }
         }
-        if (introStart != 0L && n - introStart > 2200) introStart = 0L
+        if (introStart != 0L && n - introStart > np * 220L + 1300L) introStart = 0L
         list.sortBy { it.ground }
         for (d in list) {
             if (d.movable) {
@@ -1705,7 +1881,7 @@ class BoardView(
             stroke.color = Color.WHITE; stroke.strokeWidth = B * 0.03f
             c.drawCircle(m.centerX(), m.centerY(), m.width() / 2 * bump, stroke)
             emoji.textSize = m.width() * 0.55f
-            Art.drawDice3D(c, m.centerX(), m.centerY() - m.width() * 0.06f, m.width() * 0.2f, M3.mul(M3.tilt(), M3.ry(n / 450.0)), 4, 0f)
+            Art.drawDice3D(c, m.centerX(), m.centerY() - m.width() * 0.06f, m.width() * 0.2f, M3.mul(M3.tilt(), M3.ry(n / 450.0)), 10, 0f)
             if (game.magic[p] > 1) {
                 text.textSize = m.width() * 0.38f; text.color = Color.WHITE
                 c.drawText("×${game.magic[p]}", m.right + m.width() * 0.1f, m.bottom, text)
@@ -1713,7 +1889,13 @@ class BoardView(
         }
 
         // kills / deaths
-        val left = p == 0 || p == 3
+        if (polar) {
+            text.textSize = B * 0.17f; text.color = Color.WHITE; text.textAlign = Paint.Align.CENTER
+            c.drawText("⚔${game.kills[p]}  💀${game.deaths[p]}", r.centerX(), r.bottom + B * 0.22f, text)
+            c.drawText(statText(p), r.centerX(), r.bottom + B * 0.42f, text)
+            return
+        }
+        val left = r.centerX() < vw / 2
         val gap = B * 0.12f
         val tx = if (left) r.left - gap else r.right + gap
         val ix = if (left) tx - B * 0.38f else tx + B * 0.38f
@@ -1923,7 +2105,7 @@ class BoardView(
         if (phase != Phase.OVER) {
             stroke.color = withAlpha(PCOLORS[game.current], (70 + 110 * pulse).toInt())
             stroke.strokeWidth = cs * (0.1f + 0.08f * pulse)
-            c.drawCircle(mx, my, cs * (2.25f + 0.12f * pulse), stroke)
+            c.drawCircle(mx, my, (if (polar) R0 + cs * 0.8f else cs * 2.25f) + cs * 0.12f * pulse, stroke)
         }
         for (i in 0 until 14) {
             val ph = (n / 900.0 + i * 1.7) % (2 * PI)
@@ -1957,7 +2139,7 @@ class BoardView(
     }
 
     private fun drawEmotes(c: Canvas, n: Long) {
-        for (p in 0..3) {
+        for (p in 0 until np) {
             val em = emoteOf[p] ?: continue
             if (n < em.start) continue
             val el = n - em.start
@@ -1967,10 +2149,10 @@ class BoardView(
             val pop = if (el < 260) (el / 260f).let { it * it * (3 - 2 * it) } * (1f + 0.35f * sin(el / 260f * PI).toFloat()) else 1f
             val a = if (f > 0.8f) (1f - f) / 0.2f else 1f
             val r = boxR[p]
-            val left = p == 0 || p == 3
+            val left = r.centerX() < vw / 2
             val rad = B * 0.36f * pop
-            val cx = if (left) r.right + B * 0.5f else r.left - B * 0.5f
-            val cy = r.centerY() - B * 0.12f - (if (f > 0.8f) (f - 0.8f) / 0.2f * B * 0.3f else 0f) + sin(el / 180.0).toFloat() * B * 0.025f
+            val cx = if (polar) (if (left) r.right - B * 0.02f else r.left + B * 0.02f) else if (left) r.right + B * 0.5f else r.left - B * 0.5f
+            val cy = r.centerY() - (if (polar) B * 0.55f else B * 0.12f) - (if (f > 0.8f) (f - 0.8f) / 0.2f * B * 0.3f else 0f) + sin(el / 180.0).toFloat() * B * 0.025f
             c.save()
             c.rotate(sin(el / 130.0).toFloat() * 7f * (1f - f), cx, cy)
             fill.shader = null
