@@ -323,7 +323,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val corners = arrayOf("Top-left", "Top-right", "Bottom-right", "Bottom-left")
         val items = Array(4) { "${corners[it]}:  ${PNAMES[it]}" }
         dialog = AlertDialog.Builder(this, dialogTheme)
-            .setTitle("Board colours — tap a corner to change")
+            .setTitle("Board colours — tap a corner to change its colour")
             .setItems(items) { _, i ->
                 Palette.cycle(i)
                 prefs.edit().putString("colors", Palette.order.joinToString(",")).apply()

@@ -33,40 +33,49 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** The four player colours; Palette rearranges which colour sits in which corner. */
+/** Player colours: any of 10 can be put in any corner (no two corners share one). */
 object Palette {
-    val BASE = intArrayOf(0xFFF0443A.toInt(), 0xFF22C230.toInt(), 0xFFFFD02E.toInt(), 0xFF1E9BF0.toInt())
-    val BASE_LIGHT = intArrayOf(0xFFFF8A80.toInt(), 0xFF7EE787.toInt(), 0xFFFFE98A.toInt(), 0xFF80CCFF.toInt())
-    val BASE_DARK = intArrayOf(0xFFB0201A.toInt(), 0xFF138A1E.toInt(), 0xFFD69A00.toInt(), 0xFF0B66B0.toInt())
-    val BASE_NAMES = arrayOf("Red", "Green", "Yellow", "Blue")
+    val BASE = intArrayOf(
+        0xFFF0443A.toInt(), 0xFF22C230.toInt(), 0xFFFFD02E.toInt(), 0xFF1E9BF0.toInt(), 0xFF9C4DF4.toInt(),
+        0xFFFF8A1F.toInt(), 0xFFFF4FA3.toInt(), 0xFF14C8B4.toInt(), 0xFF8D6E63.toInt(), 0xFF455A64.toInt()
+    )
+    val BASE_NAMES = arrayOf("Red", "Green", "Yellow", "Blue", "Purple", "Orange", "Pink", "Teal", "Brown", "Slate")
     val order = intArrayOf(0, 1, 2, 3)
 
     fun parse(s: String?): IntArray {
         val v = s?.split(",")?.mapNotNull { it.toIntOrNull() } ?: return intArrayOf(0, 1, 2, 3)
-        return if (v.size == 4 && v.sorted() == listOf(0, 1, 2, 3)) v.toIntArray() else intArrayOf(0, 1, 2, 3)
+        return if (v.size == 4 && v.all { it in BASE.indices } && v.toSet().size == 4) v.toIntArray() else intArrayOf(0, 1, 2, 3)
+    }
+
+    /** True for bright colours (yellow etc.) that need dark text and darker pips. */
+    fun isLight(p: Int): Boolean {
+        val c = PCOLORS[p]
+        return (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) > 170
     }
 
     fun apply(o: IntArray) {
         for (i in 0..3) {
             order[i] = o[i]
-            PCOLORS[i] = BASE[o[i]]; PLIGHT[i] = BASE_LIGHT[o[i]]; PDARK[i] = BASE_DARK[o[i]]; PNAMES[i] = BASE_NAMES[o[i]]
+            val c = BASE[o[i]]
+            PCOLORS[i] = c; PLIGHT[i] = lighten(c, 0.45f); PDARK[i] = darken(c, 0.32f); PNAMES[i] = BASE_NAMES[o[i]]
         }
         Art.clearCaches()
     }
 
-    /** Give corner i the next colour, swapping with whichever corner had it. */
+    /** Give corner i the next colour that no other corner is using. */
     fun cycle(i: Int) {
-        val next = (order[i] + 1) % 4
-        val j = order.indexOf(next)
-        val o = order.copyOf(); o[j] = o[i]; o[i] = next
+        val o = order.copyOf()
+        var next = o[i]
+        do { next = (next + 1) % BASE.size } while ((0..3).any { it != i && o[it] == next })
+        o[i] = next
         apply(o)
     }
 }
 
-val PCOLORS = Palette.BASE.copyOf()
-val PLIGHT = Palette.BASE_LIGHT.copyOf()
-val PDARK = Palette.BASE_DARK.copyOf()
-val PNAMES = Palette.BASE_NAMES.copyOf()
+val PCOLORS = intArrayOf(0xFFF0443A.toInt(), 0xFF22C230.toInt(), 0xFFFFD02E.toInt(), 0xFF1E9BF0.toInt())
+val PLIGHT = intArrayOf(0xFFFF8A80.toInt(), 0xFF7EE787.toInt(), 0xFFFFE98A.toInt(), 0xFF80CCFF.toInt())
+val PDARK = intArrayOf(0xFFB0201A.toInt(), 0xFF138A1E.toInt(), 0xFFD69A00.toInt(), 0xFF0B66B0.toInt())
+val PNAMES = arrayOf("Red", "Green", "Yellow", "Blue")
 
 fun ordinal(n: Int) = when (n) { 1 -> "1st"; 2 -> "2nd"; 3 -> "3rd"; else -> "${n}th" }
 
@@ -1218,7 +1227,7 @@ class BoardView(
                 fill.color = 0x55000000; c.drawCircle(bxp, byp + B * 0.03f, br, fill)
                 fill.color = PCOLORS[p]; c.drawCircle(bxp, byp, br, fill)
                 stroke.color = Color.WHITE; stroke.strokeWidth = B * 0.035f; c.drawCircle(bxp, byp, br, stroke)
-                text.textSize = br * 1.25f; text.color = if (Palette.order[p] == 2) 0xFF3A2A00.toInt() else Color.WHITE
+                text.textSize = br * 1.25f; text.color = if (Palette.isLight(p)) 0xFF3A2A00.toInt() else Color.WHITE
                 c.drawText("${game.dice}", bxp, byp + br * 0.45f, text)
             }
         } else {
