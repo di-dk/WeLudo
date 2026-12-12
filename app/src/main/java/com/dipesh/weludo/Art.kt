@@ -204,13 +204,6 @@ object Art {
         fill.shader = null
         fill.color = withAlpha(Color.BLACK, (95 * sh).toInt())
         c.drawOval(x - r * 0.9f * sh, ground - r * 0.5f * sh, x + r * 0.9f * sh, ground + r * 0.55f * sh, fill)
-        val art = pawnArt(p)
-        if (art != null) {
-            val hgt = r * 2.9f
-            val top = ground - lift - hgt * 0.90f
-            c.drawBitmap(art, null, RectF(x - hgt / 2, top, x + hgt / 2, top + hgt), bmp)
-            return
-        }
         val spr = pawn(p)
         val g = geo ?: return
         val k = (r * 1.7f) / g.baseW
@@ -830,7 +823,7 @@ object Art {
     }
 
     /** Pre-compute the heavier sprites off the UI thread. */
-    fun warm() { flames(); dome(); iceBlock(); for (i in powerRes.indices) powerSprite(i, 64); for (p in 0..3) pawnArt(p) }
+    fun warm() { flames(); dome(); iceBlock(); for (i in powerRes.indices) powerSprite(i, 64); for (p in 0..3) pawn(p) }
 
     private var flakeBmp: Bitmap? = null
     fun snowflake(): Bitmap {
