@@ -1745,9 +1745,8 @@ class BoardView(
             for (i in 0..5) for (j in -1..1) {
                 val pt = armPt(q, i, j)
                 val own = (j == 0 && i >= 1) || (j == 1 && i == 1)
-                val col = if (own) PCOLORS[q] else lighten(PCOLORS[q], 0.84f)
+                val col = if (own) PCOLORS[q] else lighten(PCOLORS[q], 0.7f)
                 val h = cs * 0.47f
-                if (piece(c, Art.P_CELL, pt.x, pt.y, cs * 0.49f, col, deg)) continue
                 c.save(); c.rotate(deg, pt.x, pt.y)
                 fill.color = darken(col, 0.2f); c.drawRoundRect(pt.x - h, pt.y - h, pt.x + h, pt.y + h, cs * 0.12f, cs * 0.12f, fill)
                 fill.color = col; c.drawRoundRect(pt.x - h * 0.9f, pt.y - h * 0.9f, pt.x + h * 0.9f, pt.y + h * 0.9f, cs * 0.1f, cs * 0.1f, fill)
@@ -1815,7 +1814,6 @@ class BoardView(
 
         // track cells (3D tiles)
         fun tile(cx: Int, cy: Int, color: Int) {
-            if (piece(c, Art.P_CELL, (cx + 0.5f) * s, (cy + 0.5f) * s, s * 0.49f, color)) return
             val r = rc(cx + 0.04f, cy + 0.04f, cx + 0.96f, cy + 0.96f)
             fill.color = darken(color, 0.12f)
             c.drawRoundRect(r.left, r.top + s * 0.06f, r.right, r.bottom + s * 0.02f, s * 0.12f, s * 0.12f, fill)
@@ -1832,7 +1830,7 @@ class BoardView(
                 cc[1] in 6..8 && cc[0] > 8 -> 2
                 else -> 3
             }
-            tile(cc[0], cc[1], lighten(PCOLORS[arm], 0.84f))
+            tile(cc[0], cc[1], lighten(PCOLORS[arm], 0.7f))
         }
         for (pl in 0..3) {
             for (k in 1..5) { val cc = Board.homeCell(pl, k); tile(cc[0], cc[1], PCOLORS[pl]) }
@@ -1863,7 +1861,6 @@ class BoardView(
             c.drawRoundRect(inner, s * 0.7f, s * 0.7f, fill)
             fill.color = lighten(PCOLORS[pl], 0.1f)
             c.drawRoundRect(inner.left + s * 0.08f, inner.top + s * 0.12f, inner.right - s * 0.08f, inner.bottom - s * 0.04f, s * 0.65f, s * 0.65f, fill)
-            piece(c, Art.P_FRAME, (o[0] + 3f) * s, (o[1] + 3f) * s, s * 1.98f, lighten(PCOLORS[pl], 0.25f))
             for (t in 0..3) {
                 val x = (o[0] + 2.2f + (t % 2) * 1.6f) * s
                 val y = (o[1] + 2.2f + (t / 2) * 1.6f) * s
