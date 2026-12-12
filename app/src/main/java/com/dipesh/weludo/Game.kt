@@ -95,7 +95,7 @@ object Pw {
         "swaps places with the best-placed enemy token ahead of you",
         "you choose a direction and every token on the track moves 1 square that way (not on stars, not in a yard or home column)",
         "bounces your token 10 squares ahead in one jump",
-        "rolls a dice and shoves the nearest enemy ahead of you back by that many squares",
+        "a boxing glove punches the nearest enemy token within 12 squares ahead: on a star it is knocked back by a dice roll, anywhere else it is sent home",
         "sweeps the next 6 squares and tosses every token there up to 6 squares forward or back at random",
         "you slide straight ahead to the next corner: hit an enemy and it is out and you stop there; hit nobody and you crash and go home",
         "a hungry plant chases the nearest enemy token within 6 squares, eats it and sends it home",
@@ -397,16 +397,18 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 }
             }
             Pw.TRAMPOLINE -> res.rocketSteps = min(10, finish - pos[p][t])
-            Pw.PUSH -> for (k in 1..12) {
+            Pw.PUSH -> for (k in 1..12) {   // punches the nearest enemy ahead: off a star it is only knocked back, anywhere else it is out
                 val tk = (ti + k) % L
-                if (isSafe(tk)) continue
-                val e = enemiesOn(p, tk).filter { it[2] > 0 }
+                val safe = isSafe(tk)
+                val e = enemiesOn(p, tk).filter { !safe || it[2] > 0 }
                 if (e.isEmpty()) continue
                 val v = e.maxByOrNull { it[2] } ?: continue
-                val roll = powerRng.nextInt(6) + 1
-                val nr = maxOf(0, v[2] - roll)
-                pos[v[0]][v[1]] = nr
-                res.pushed += intArrayOf(v[0], v[1], v[2], nr); res.pushRoll = roll
+                if (safe) {
+                    val roll = powerRng.nextInt(6) + 1
+                    val nr = maxOf(0, v[2] - roll)
+                    pos[v[0]][v[1]] = nr
+                    res.pushed += intArrayOf(v[0], v[1], v[2], nr); res.pushRoll = roll
+                } else { res.blasted += v; sendHome(v[0], v[1]) }
                 break
             }
             Pw.LAUNCHER -> res.launcher = true

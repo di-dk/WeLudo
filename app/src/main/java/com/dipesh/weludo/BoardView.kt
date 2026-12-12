@@ -1201,7 +1201,22 @@ class BoardView(
                 wait = max(wait, slideMs + 1300)
             }
             Pw.PUSH -> {
-                if (res.pushed.isEmpty()) { message("👊 Push — nobody ahead of you", 0xFFB0BEC5.toInt()); emote(p, pick("😅", "🙃")) }
+                if (res.pushed.isEmpty() && res.blasted.isNotEmpty()) {   // caught off a star: knocked clean out
+                    val v = res.blasted[0]
+                    val from = posOf(v[0], v[2], v[1])
+                    sound.play("capture"); sound.play("land", 0.7f)
+                    icons += IconFly("", landPt, from, now(), spd(260), false, Pw.PUSH)
+                    flyHome(v[0], v[1], from, spd(280))
+                    after(260) {
+                        shake(cs * 0.35f); burstLines(from, 0xFFEF5350.toInt(), cs * 2.6f); punch(from, 0.05f); impact(from)
+                        rings += Ring(from.x, from.y, now(), 450, 0xFFEF5350.toInt(), cs * 2f)
+                        popups += Popup(from.x, from.y - cs, now(), "👊 KO!", 0xFFEF5350.toInt())
+                    }
+                    message("👊 Knockout! ${PNAMES[v[0]]}'s token is sent home", 0xFFEF5350.toInt())
+                    emote(p, pick("😎", "💪", "😈")); emote(v[0], pick("😵", "😭", "😡"), 500)
+                    wait = max(wait, 1300)
+                }
+                else if (res.pushed.isEmpty()) { message("👊 Push — nobody ahead of you", 0xFFB0BEC5.toInt()); emote(p, pick("😅", "🙃")) }
                 else {
                     val v = res.pushed[0]
                     val from = posOf(v[0], v[2], v[1]); val to = posOf(v[0], v[3], v[1])
