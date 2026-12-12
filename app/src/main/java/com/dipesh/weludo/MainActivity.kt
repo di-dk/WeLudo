@@ -857,7 +857,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "Roll a 6 to bring a token out of your yard.",
             "A 6 gives you another roll. Three 6s in a row lose the turn (this can be switched off).",
             "Land on an opponent to send it back to its yard, and roll again.",
-            "Star and start squares are safe. A token there cannot be cut or hit by any power (this can be switched off).",
+            "Star and start squares are safe. A token there cannot be cut or hit by any power except the Rocket Launcher (this can be switched off).",
             "A token needs an exact roll to get home. Getting home earns another roll.",
             "The first player with all 4 tokens home wins. Play goes on for the other places."
         ))

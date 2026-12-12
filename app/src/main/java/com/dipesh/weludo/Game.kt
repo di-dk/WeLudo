@@ -86,7 +86,7 @@ object Pw {
         "blasts every token within 2 squares each way, and the token that set it off too",
         "blows up under your token and sends it back home",
         "freezes your token so it misses a turn",
-        "fire a rocket at any enemy token you choose; the recoil pushes your token back 2 squares",
+        "fire a rocket at any enemy token you choose, even one on a star or safe square; the recoil pushes your token back 2 squares",
         "jumps ahead to the next star or start square",
         "1 to 3 bolts strike random tokens anywhere on the track, yours included, and send them home",
         "freezes every unshielded enemy token on the track for a turn",
@@ -476,7 +476,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         val l = ArrayList<IntArray>()
         for (q in 0 until n) {
             if (q == p || !active(q)) continue
-            for (u in 0..3) { val r = pos[q][u]; if (r in 0 until finish && shield[q][u] == 0 && !(r <= last && isSafe(tix(q, r)))) l += intArrayOf(q, u, r) }
+            for (u in 0..3) { val r = pos[q][u]; if (r in 0 until finish && shield[q][u] == 0) l += intArrayOf(q, u, r)   // stars and safe squares give no cover }
         }
         return l
     }
