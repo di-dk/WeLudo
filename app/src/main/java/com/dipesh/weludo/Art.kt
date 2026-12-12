@@ -373,7 +373,8 @@ object Art {
         R.drawable.art_rocket, R.drawable.art_shield, R.drawable.art_magic, R.drawable.art_fire, R.drawable.art_tnt,
         R.drawable.art_mine, R.drawable.art_ice, R.drawable.art_launcher, R.drawable.art_warp, R.drawable.art_lightning,
         R.drawable.art_blizzard, R.drawable.art_heart, R.drawable.art_bonus, R.drawable.art_swap,
-        R.drawable.art_flood, R.drawable.art_trampoline, R.drawable.art_push, R.drawable.art_tornado, R.drawable.art_banana
+        R.drawable.art_flood, R.drawable.art_trampoline, R.drawable.art_push, R.drawable.art_tornado, R.drawable.art_banana,
+        R.drawable.art_plant, R.drawable.art_sprout, R.drawable.art_horseshoe
     )
     const val TROPHY = 100
     const val IMPACT = 101
@@ -382,12 +383,14 @@ object Art {
     const val SKULL = 104
     const val SWORDS = 105
     const val FIREWORKS = 106
+    const val BITE = 107
+    const val HORSE_RUN = 108
     // board, lightning and menu pieces
     const val P_BOLT = 0; const val P_CLOUD = 1; const val P_ZAP = 2; const val P_LOGO = 3; const val P_PAWNS = 4; const val P_DICE = 5
-    const val P_CELL = 6; const val P_STAR = 7; const val P_FRAME = 8; const val P_SOCKET = 9; const val P_ARROW = 10; const val P_MEDAL = 11; const val P_WOOD = 12
+    const val P_CELL = 6; const val P_STAR = 7; const val P_FRAME = 8; const val P_SOCKET = 9; const val P_ARROW = 10; const val P_MEDAL = 11; const val P_WOOD = 12; const val P_SPAN = 13
     private val pieceRes = intArrayOf(
         R.drawable.art_bolt, R.drawable.art_cloud, R.drawable.art_zap, R.drawable.art_logo, R.drawable.art_pawns, R.drawable.art_dicepair,
-        R.drawable.art_cell, R.drawable.art_star, R.drawable.art_frame, R.drawable.art_socket, R.drawable.art_arrow, R.drawable.art_medal, R.drawable.art_wood
+        R.drawable.art_cell, R.drawable.art_star, R.drawable.art_frame, R.drawable.art_socket, R.drawable.art_arrow, R.drawable.art_medal, R.drawable.art_wood, R.drawable.art_span
     )
     fun piece(k: Int): Bitmap? = asset(pieceRes[k])
     fun explosionArt(): Bitmap? = asset(R.drawable.art_explosion)
@@ -423,6 +426,8 @@ object Art {
         if (type == SKULL) asset(R.drawable.art_skull)?.let { return it }
         if (type == SWORDS) asset(R.drawable.art_swords)?.let { return it }
         if (type == FIREWORKS) asset(R.drawable.art_fireworks)?.let { return it }
+        if (type == BITE) asset(R.drawable.art_plantbite)?.let { return it }
+        if (type == HORSE_RUN) asset(R.drawable.art_horserun)?.let { return it }
         if (type in powerRes.indices) asset(powerRes[type])?.let { return it }
         if (type == Pw.SHIELD) return shieldObj()   // lit 3D reliefs, one size each
         if (type == Pw.ICE) return crystal()

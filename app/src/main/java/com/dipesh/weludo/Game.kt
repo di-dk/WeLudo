@@ -476,7 +476,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         val l = ArrayList<IntArray>()
         for (q in 0 until n) {
             if (q == p || !active(q)) continue
-            for (u in 0..3) { val r = pos[q][u]; if (r in 0 until finish && shield[q][u] == 0) l += intArrayOf(q, u, r)   // stars and safe squares give no cover }
+            for (u in 0..3) { val r = pos[q][u]; if (r in 0 until finish && shield[q][u] == 0) l += intArrayOf(q, u, r) }   // stars and safe squares give no cover
         }
         return l
     }

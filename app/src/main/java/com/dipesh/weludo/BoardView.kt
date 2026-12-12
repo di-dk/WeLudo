@@ -1003,7 +1003,7 @@ class BoardView(
                 if (res.blasted.isEmpty()) message("🌺 Snap Plant — nobody close enough", 0xFFA5D6A7.toInt())
                 for (v in res.blasted) {   // the plant lunges across to its prey and swallows it
                     val vp = posOf(v[0], v[2], v[1])
-                    icons += IconFly("", landPt, vp, now() + 150, spd(450), false, Pw.PLANT)
+                    icons += IconFly("", landPt, vp, now() + 150, spd(450), false, Art.BITE)
                     after(600) { sound.play("slash", 0.8f, 0.9f); impact(vp); burst(vp, 0xFF66BB6A.toInt(), 24); shake(cs * 0.2f) }
                     flyHome(v[0], v[1], vp, spd(650))
                     emote(v[0], pick("😱", "😭", "😵"), 700)
@@ -2062,6 +2062,19 @@ class BoardView(
             val grow = min(1f, el / 350f)
             val fade = min(1f, (br.dur - el) / 250f).coerceIn(0f, 1f)
             val ex = br.a.x + (br.b.x - br.a.x) * grow; val ey = br.a.y + (br.b.y - br.a.y) * grow
+            val span = Art.piece(Art.P_SPAN)
+            if (span != null) {   // the bridge artwork, repeated along the span and cut off where the vine has grown to
+                val total = hypot(br.b.x - br.a.x, br.b.y - br.a.y)
+                val bw = cs * 0.95f; val seg = bw * span.width / span.height
+                c.save()
+                c.rotate(Math.toDegrees(kotlin.math.atan2((br.b.y - br.a.y).toDouble(), (br.b.x - br.a.x).toDouble())).toFloat(), br.a.x, br.a.y)
+                c.clipRect(br.a.x, br.a.y - bw, br.a.x + total * grow, br.a.y + bw)
+                tintPaint.colorFilter = null; tintPaint.alpha = (255 * fade).toInt().coerceIn(0, 255)
+                var x0 = br.a.x
+                while (x0 < br.a.x + total * grow) { pieceR.set(x0, br.a.y - bw / 2, x0 + seg, br.a.y + bw / 2); c.drawBitmap(span, null, pieceR, tintPaint); x0 += seg * 0.94f }
+                c.restore()
+                continue
+            }
             stroke.color = withAlpha(0xFF1B5E20.toInt(), (255 * fade).toInt()); stroke.strokeWidth = cs * 0.62f
             c.drawLine(br.a.x, br.a.y, ex, ey, stroke)
             stroke.color = withAlpha(0xFF7CB342.toInt(), (255 * fade).toInt()); stroke.strokeWidth = cs * 0.46f
@@ -2369,7 +2382,7 @@ class BoardView(
                 val hs = cs * 1.7f; val gy = y + r * 0.22f - lift
                 c.save(); if (b.x < a.x) c.scale(-1f, 1f, x, gy)
                 tmpR.set(x - hs / 2, gy - hs * 0.72f, x + hs / 2, gy + hs * 0.28f)
-                c.drawBitmap(Art.powerSprite(Pw.HORSE, hs.toInt()), null, tmpR, bmpPaint)
+                c.drawBitmap(Art.powerSprite(Art.HORSE_RUN, hs.toInt()), null, tmpR, bmpPaint)
                 c.restore()
                 if (!lowFx) parts += Particle(x, gy, (vis.nextFloat() - 0.5f) * cs, -cs * 0.4f, 0xFFBCAAA4.toInt(), 0f, 0f, 0.5f, 0.5f, cs * 0.14f, PK.SMOKE)
                 lift += cs * 0.4f
