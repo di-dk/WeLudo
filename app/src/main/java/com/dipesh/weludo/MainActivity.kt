@@ -785,20 +785,64 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .show()
     }
 
+    /** End-of-game recap: the winner up top, then a tidy table of places with cuts, losses and (in 5 Minutes) score. */
     override fun onGameOver(g: Game) {
         if (isFinishing) return
-        val sb = StringBuilder()
+        val timed = g.mode == Mode.TIMED
+        val win = g.ranking.first()
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(16)); gravity = Gravity.CENTER_HORIZONTAL }
+        val trophy = android.widget.ImageView(this); trophy.setImageBitmap(Art.powerSprite(Art.TROPHY, 192))
+        body.addView(trophy, LinearLayout.LayoutParams(dp(84), dp(84)))
+        body.addView(label("WINNER", 12f, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.25f }, lp(6))
+        body.addView(label(PNAMES[win], 26f, PLIGHT[win]).apply { typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }, lp(2))
+
+        fun cell(text: String, size: Float, color: Int, bold: Boolean = false) =
+            label(text, size, color).apply { if (bold) typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }
+        val colW = dp(52)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(12), 0) }
+        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        head.addView(cell("Cuts", 11f, 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT))
+        head.addView(cell("Lost", 11f, 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (timed) head.addView(cell("Score", 11f, 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT))
+        body.addView(head, lp(16))
+
+        val placeCol = intArrayOf(0xFFFFC107.toInt(), 0xFFB0BEC5.toInt(), 0xFFCD7F32.toInt())
         g.ranking.forEachIndexed { i, p ->
-            val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "  " }
-            sb.append("$medal  ${ordinal(i + 1)}   ${PNAMES[p]}${if (g.types[p] == PType.BOT) "  (CPU)" else ""}   ⚔️${g.kills[p]} 💀${g.deaths[p]}${if (g.mode == Mode.TIMED) "  ★" + g.score(p) else ""}\n")
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat(); setColor(if (i == 0) 0x33FFC107 else 0x1AFFFFFF)
+                    if (i == 0) setStroke(dp(1), 0x99FFC107.toInt())
+                }
+            }
+            val place = cell("${i + 1}", 14f, if (i < 3) 0xFF1B1B2F.toInt() else Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (i < 3) placeCol[i] else 0x33FFFFFF) }
+            }
+            row.addView(place, LinearLayout.LayoutParams(dp(28), dp(28)))
+            val dot = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(PCOLORS[p]); setStroke(dp(2), Color.WHITE) } }
+            row.addView(dot, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(12) })
+            val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            name.addView(cell(PNAMES[p], 16f, Color.WHITE, true).apply { gravity = Gravity.START; ellipsize = android.text.TextUtils.TruncateAt.END })
+            if (g.types[p] == PType.BOT) name.addView(cell("Computer", 11f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START })
+            row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
+            row.addView(cell("${g.kills[p]}", 16f, Color.WHITE, true), LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(cell("${g.deaths[p]}", 16f, 0xCCFFFFFF.toInt()), LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (timed) row.addView(cell("${g.score(p)}", 16f, 0xFFFFD54F.toInt(), true), LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT))
+            body.addView(row, lp(if (i == 0) 6 else 8))
         }
-        dialog = AlertDialog.Builder(this, dialogTheme)
-            .setTitle("🏆  ${PNAMES[g.ranking.first()]} wins!")
-            .setMessage(sb.toString())
-            .setCancelable(false)
-            .setPositiveButton("Play again") { _, _ -> startGame(g.fresh()) }
-            .setNegativeButton("Menu") { _, _ -> showMenu() }
-            .show()
+
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val menu = button("Menu", 0xFF4A4790.toInt(), 16f) { dialog?.dismiss(); showMenu() }
+        val again = button("Play again", 0xFF2E7D32.toInt(), 16f) { dialog?.dismiss(); startGame(g.fresh()) }
+        bar.addView(menu, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
+        bar.addView(again, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f))
+        body.addView(bar, lp(18))
+
+        val scroll = ScrollView(this); scroll.addView(body)
+        dialog = AlertDialog.Builder(this, dialogTheme).setView(scroll).setCancelable(false).show()
+        again.requestFocus()
     }
 
     override fun onSave(g: Game?) {
