@@ -176,7 +176,26 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         tv.isClickable = true
         tv.setOnClickListener { sound.play("click"); onClick(tv) }
         tv.setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.04f else 1f).scaleY(if (f) 1.04f else 1f).setDuration(120).start() }
+        tv.setOnTouchListener { v, ev ->   // a springy press
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(70).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
+            }
+            false
+        }
         return tv
+    }
+
+    private var animateMenu = true
+    /** Slides a column's children up into place one after another. */
+    private fun cascade(group: ViewGroup, startDelay: Long) {
+        for (i in 0 until group.childCount) {
+            val v = group.getChildAt(i)
+            v.alpha = 0f; v.translationY = dp(26).toFloat()
+            v.animate().alpha(1f).translationY(0f).setStartDelay(startDelay + i * 45L).setDuration(320)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+        }
     }
 
     private fun lp(top: Int = 10) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
@@ -363,6 +382,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         }
         right.addView(bar, lp(18))
         right.addView(label("WeLudo v${Updater.currentBuild(this)}", 12f, 0x88FFFFFF.toInt()), lp(12))
+        if (animateMenu) { animateMenu = false; cascade(left, 60); if (right !== left) cascade(right, 180) }
 
         setContentView(root)
         immersive()
@@ -737,6 +757,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     }
 
     private fun startGame(g: Game) {
+        animateMenu = true   // the menu slides in again when the game is left
         board?.dispose()
         val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx, emotesOn, turnToast, pwFreq)
         board = b

@@ -2028,6 +2028,7 @@ class BoardView(
         drawAmbient(c, n, pulse)
 
         drawYardOverlays(c, pulse)
+        drawAmbient(c, n)
         drawTiles(c, n, pulse)
         drawBridges(c, n)
         drawTokens(c, n, pulse)
@@ -2130,6 +2131,23 @@ class BoardView(
             game.mode == Mode.DEATH -> "♥ ${game.aliveCount(p)}  ⌂ ${game.homeCount(p)}"
             game.mode == Mode.QUICK -> "⌂ ${game.homeCount(p)}/2"
             else -> "${game.progress(p)}%"
+        }
+    }
+
+    /** Small life on the board itself: twinkles on the safe squares and a breathing glow in the centre. */
+    private fun drawAmbient(c: Canvas, n: Long) {
+        if (lowFx || phase == Phase.OVER) return
+        val ctr = boardCenter()
+        val g = 0.5f + 0.5f * sin(n / 900.0).toFloat()
+        spr(c, Art.fxSprite(0), ctr.x, ctr.y, cs * (1.6f + 0.5f * g), (50 + 60 * g).toInt(), true)
+        for (q in 0 until np) for (k in 0..1) {
+            val sp = posOf(q, if (k == 0) 0 else 8, 0)
+            val ph = sin(n / 420.0 + q * 1.7 + k * 2.3).toFloat()
+            if (ph <= 0.2f) continue
+            val sz = cs * 0.2f * (ph - 0.2f) / 0.8f
+            c.save(); c.rotate((n / 20f + q * 40f) % 360f, sp.x + cs * 0.2f, sp.y - cs * 0.22f)
+            star(c, sp.x + cs * 0.2f, sp.y - cs * 0.22f, sz, 0xE6FFFFFF.toInt())
+            c.restore()
         }
     }
 
@@ -2304,6 +2322,13 @@ class BoardView(
                 drawn[p * 4 + t] = PointF(x, ground - rr * 0.9f)
                 val movable = choosing && p == game.current && t in legal
                 var lift = if (movable) cs * 0.14f * pulse else 0f
+                if (!lowFx && !movable && phase != Phase.OVER) {   // pawns breathe; the player to roll gets a little wave of hops
+                    lift += cs * 0.02f * (1f + sin(n / 380.0 + (p * 4 + t) * 1.3).toFloat())
+                    if (p == game.current && phase == Phase.ROLL) {
+                        val w = ((n % 2600L) / 1000f) - t * 0.14f
+                        if (w > 0f && w < 0.34f) lift += sin(w / 0.34f * PI).toFloat() * cs * 0.2f
+                    }
+                }
                 if (introStart != 0L) {
                     val local = ((n - introStart) - (p * 4 + t) * 55L) / 520f
                     if (local < 0f) return@forEachIndexed          // not dropped in yet
