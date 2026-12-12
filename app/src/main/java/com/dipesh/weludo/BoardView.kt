@@ -206,7 +206,9 @@ class BoardView(
 
 
     // ---------- animation objects ----------
-    private class Hop(val p: Int, val t: Int, val pts: List<PointF>, val start: Long, val stepMs: Long, val rocket: Boolean, val flat: Boolean = false) { var landed = 0 }
+    private class Hop(val p: Int, val t: Int, val pts: List<PointF>, val start: Long, val stepMs: Long, val rocket: Boolean, val flat: Boolean = false, val horse: Boolean = false) { var landed = 0 }
+    private class Bridge(val a: PointF, val b: PointF, val start: Long, val dur: Long)
+    private val bridges = ArrayList<Bridge>()
     private var hop: Hop? = null
 
     private class Fly(val p: Int, val t: Int, val from: PointF, val to: PointF, val start: Long, val dur: Long)
@@ -253,7 +255,8 @@ class BoardView(
     private val lineBursts = ArrayList<LineBurst>()
     private val powerCols = intArrayOf(0xFFFF9800.toInt(), 0xFF4DD0E1.toInt(), 0xFFFFD54F.toInt(), 0xFFFF5722.toInt(), 0xFFFF7043.toInt(), 0xFFFF1744.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5252.toInt(),
         0xFFFFD54F.toInt(), 0xFFFFF176.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5C8D.toInt(), 0xFFFF5252.toInt(), 0xFF69F0AE.toInt(),
-        0xFF29B6F6.toInt(), 0xFFFFA726.toInt(), 0xFFEF5350.toInt(), 0xFFB0BEC5.toInt(), 0xFFFFEB3B.toInt())
+        0xFF29B6F6.toInt(), 0xFFFFA726.toInt(), 0xFFEF5350.toInt(), 0xFFB0BEC5.toInt(), 0xFFFFEB3B.toInt(),
+        0xFF66BB6A.toInt(), 0xFF9CCC65.toInt(), 0xFFBCAAA4.toInt())
     private fun burstLines(at: PointF, color: Int, radius: Float, delay: Long = 0) { lineBursts += LineBurst(at.x, at.y, now() + delay, color, radius) }
     private val flameCols = intArrayOf(0xFFE64A19.toInt(), 0xFFFF9800.toInt(), 0xFFFFEB3B.toInt(), 0xFFFFFFFF.toInt())
 
@@ -304,6 +307,9 @@ class BoardView(
             Pw.PUSH -> { val k = if (ph < 0.1f) ph / 0.1f else max(0f, 1f - (ph - 0.1f) / 0.35f); dx = k * s * 0.18f; kx = 1f + 0.08f * k }   // punching
             Pw.TORNADO -> { foot = true; rot = sn(t * 3.0) * 8f; kx = 1f + 0.12f * sn(t * 14.0); dx = sn(t * 1.5) * s * 0.05f }            // whirling funnel
             Pw.BANANA -> { foot = true; rot = sn(t * 3.4) * 16f; dx = sn(t * 3.4) * s * 0.06f }                                           // rocking
+            Pw.PLANT -> { foot = true; val snap = if (ph > 0.8f) (ph - 0.8f) / 0.2f else 0f; ky = 1f + 0.14f * sn(snap * 3.1416); kx = 1f - 0.08f * sn(snap * 3.1416); rot = sn(t * 2.0) * 6f }   // sways, then snaps
+            Pw.BRIDGE -> { foot = true; ky = 1f + 0.07f * sn(t * 2.4); rot = sn(t * 1.7) * 7f }                                            // a vine reaching up
+            Pw.HORSE -> { foot = true; rot = sn(t * 7.0) * 6f; dy = -abs(sn(t * 7.0)) * s * 0.08f }                                        // galloping
             else -> dy = sn(t * 2.5) * s * 0.04f
         }
         // light the object gives off
@@ -952,34 +958,59 @@ class BoardView(
 
         if (res.tile >= 0) { powerPop(res.tile, landPt); sound.play("collect", 1f, 0.7f); burstLines(landPt, powerCols[res.tile], cs * 2.8f); burstLines(landPt, Color.WHITE, cs * 1.8f, 120) }
         when (res.tile) {
-            Pw.ROCKET, Pw.WARP, Pw.TRAMPOLINE -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until game.finish) {
+            Pw.ROCKET, Pw.WARP, Pw.TRAMPOLINE, Pw.BRIDGE, Pw.HORSE -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until game.finish) {
                 val cur = game.pos[p][t]
                 val tramp = res.tile == Pw.TRAMPOLINE
-                sound.play(if (tramp) "boing" else "rocket")
-                if (!tramp) debris(landPt, 12)
-                sunRays(landPt, 0xFFFF9800.toInt(), 700, cs * 2.4f)
-                message(when (res.tile) { Pw.WARP -> "🌟 Star Warp! +${res.rocketSteps}"; Pw.TRAMPOLINE -> "🤸 Trampoline! +${res.rocketSteps}"; else -> "🚀 Rocket! +${res.rocketSteps}" }, PCOLORS[p])
+                val bridge = res.tile == Pw.BRIDGE
+                val horse = res.tile == Pw.HORSE
+                val quiet = tramp || bridge || horse
+                sound.play(if (tramp) "boing" else if (bridge) "wind" else if (horse) "whoosh" else "rocket")
+                if (!quiet) debris(landPt, 12)
+                sunRays(landPt, if (bridge) 0xFF9CCC65.toInt() else 0xFFFF9800.toInt(), 700, cs * 2.4f)
+                message(when (res.tile) { Pw.WARP -> "🌟 Star Warp! +${res.rocketSteps}"; Pw.TRAMPOLINE -> "🤸 Trampoline! +${res.rocketSteps}"; Pw.BRIDGE -> "🌿 Vine Bridge! +${res.rocketSteps}"
+                    Pw.HORSE -> if (res.blasted.isEmpty()) "🐎 Horse ride! +${res.rocketSteps}" else "🐎 Trampled ${res.blasted.size}!"; else -> "🚀 Rocket! +${res.rocketSteps}" }, PCOLORS[p])
                 emote(p, pick("🤩", "😆", "🥳"))
-                rings += Ring(landPt.x, landPt.y, now(), 450, 0xFFFFAB40.toInt(), cs * 2f)
-                flash(0xFFFF9800.toInt(), 250, 60)
-                if (!tramp) explosion(landPt, 0.5f)
-                acc.hit = acc.hit || res.captured.isNotEmpty()
+                rings += Ring(landPt.x, landPt.y, now(), 450, if (bridge) 0xFF9CCC65.toInt() else 0xFFFFAB40.toInt(), cs * 2f)
+                if (!bridge) flash(0xFFFF9800.toInt(), 250, 60)
+                if (!quiet) explosion(landPt, 0.5f)
+                if (horse) res.blasted.forEachIndexed { i, v ->   // everyone in the way is run down as the horse passes
+                    val vp = posOf(v[0], v[2], v[1])
+                    flyHome(v[0], v[1], vp, spd(450L + i * 110L))
+                    after(450L + i * 110L) { impact(vp); puff(vp, 8); shake(cs * 0.15f) }
+                    emote(v[0], pick("😵", "😱", "😭"), 600)
+                }
+                acc.hit = acc.hit || res.captured.isNotEmpty() || res.blasted.isNotEmpty()
                 val pts = ArrayList<PointF>()
                 pts += posOf(p, cur, t)
                 for (r in cur + 1..cur + res.rocketSteps) pts += posOf(p, r, t)
-                val delay = if (res.captured.isNotEmpty()) 650L else 350L
+                val delay = if (res.captured.isNotEmpty()) 650L else if (bridge) 550L else 350L
+                if (bridge) bridges += Bridge(pts.first(), pts.last(), now(), spd(delay) + 300)   // the vine grows across first
                 after(delay) {
                     phase = Phase.MOVING
                     // a trampoline is one high bounce straight to the landing square; the others travel square by square
-                    val path: List<PointF> = if (tramp) listOf(pts.first(), pts.last()) else pts
-                    val stepMs = if (tramp) 750L else 75L
-                    hop = Hop(p, t, path, now(), spd(stepMs), res.tile == Pw.ROCKET)
+                    val path: List<PointF> = if (tramp || bridge) listOf(pts.first(), pts.last()) else pts
+                    val stepMs = if (tramp) 750L else if (bridge) 1000L else if (horse) 120L else 75L
+                    if (bridge) bridges += Bridge(pts.first(), pts.last(), now() - 250, spd(1000) + 900)
+                    hop = Hop(p, t, path, now(), spd(stepMs), res.tile == Pw.ROCKET, bridge, horse)
                     after(stepMs * (path.size - 1) + 60) {
                         val end = pts.last(); rings += Ring(end.x, end.y, now(), 400, Color.WHITE, cs * 1.5f); puff(end, 8)
                         finishMove(p, t, res.rocketSteps, acc)
                     }
                 }
                 return
+            }
+            Pw.PLANT -> {
+                if (res.blasted.isEmpty()) message("🌺 Snap Plant — nobody close enough", 0xFFA5D6A7.toInt())
+                for (v in res.blasted) {   // the plant lunges across to its prey and swallows it
+                    val vp = posOf(v[0], v[2], v[1])
+                    icons += IconFly("", landPt, vp, now() + 150, spd(450), false, Pw.PLANT)
+                    after(600) { sound.play("slash", 0.8f, 0.9f); impact(vp); burst(vp, 0xFF66BB6A.toInt(), 24); shake(cs * 0.2f) }
+                    flyHome(v[0], v[1], vp, spd(650))
+                    emote(v[0], pick("😱", "😭", "😵"), 700)
+                    message("🌺 The plant ate ${PNAMES[v[0]]}'s token!", 0xFF66BB6A.toInt())
+                    emote(p, pick("😈", "😋", "😎"))
+                    wait = max(wait, 1500)
+                }
             }
             Pw.SHIELD -> {
                 sound.play("shield"); message("🛡️ Shield for 3 turns", 0xFF4DD0E1.toInt())
@@ -1947,7 +1978,7 @@ class BoardView(
             c.restoreToCount(sc)
             fill.shader = null; fill.alpha = 255
             flies.clear(); parts.clear(); rings.clear(); popups.clear(); flashes.clear(); rays.clear(); projs.clear(); icons.clear(); slashes.clear()
-            auras.clear(); decals.clear(); lineBursts.clear(); twisters.clear(); bolts.clear(); blasts.clear(); missiles.clear()
+            auras.clear(); decals.clear(); lineBursts.clear(); twisters.clear(); bolts.clear(); blasts.clear(); missiles.clear(); bridges.clear()
             if (!paused) postInvalidateOnAnimation()
         }
     }
@@ -1998,6 +2029,7 @@ class BoardView(
 
         drawYardOverlays(c, pulse)
         drawTiles(c, n, pulse)
+        drawBridges(c, n)
         drawTokens(c, n, pulse)
         drawParticles(c, dt)
         drawRings(c, n)
@@ -2019,6 +2051,32 @@ class BoardView(
         if (phase == Phase.FLOOD) drawFloodPicker(c, pulse)
 
         if (!paused) postInvalidateOnAnimation()
+    }
+
+    /** Vine bridges: a green span that grows from one square to the other, with planks across it. */
+    private fun drawBridges(c: Canvas, n: Long) {
+        bridges.removeAll { n > it.start + it.dur }
+        for (br in bridges) {
+            val el = n - br.start
+            if (el < 0) continue
+            val grow = min(1f, el / 350f)
+            val fade = min(1f, (br.dur - el) / 250f).coerceIn(0f, 1f)
+            val ex = br.a.x + (br.b.x - br.a.x) * grow; val ey = br.a.y + (br.b.y - br.a.y) * grow
+            stroke.color = withAlpha(0xFF1B5E20.toInt(), (255 * fade).toInt()); stroke.strokeWidth = cs * 0.62f
+            c.drawLine(br.a.x, br.a.y, ex, ey, stroke)
+            stroke.color = withAlpha(0xFF7CB342.toInt(), (255 * fade).toInt()); stroke.strokeWidth = cs * 0.46f
+            c.drawLine(br.a.x, br.a.y, ex, ey, stroke)
+            val len = hypot(br.b.x - br.a.x, br.b.y - br.a.y)
+            if (len < 1f) continue
+            val ux = (br.b.x - br.a.x) / len; val uy = (br.b.y - br.a.y) / len
+            stroke.color = withAlpha(0xFF33691E.toInt(), (220 * fade).toInt()); stroke.strokeWidth = cs * 0.07f
+            var d = cs * 0.4f
+            while (d < len * grow) {   // planks
+                val px = br.a.x + ux * d; val py = br.a.y + uy * d
+                c.drawLine(px - uy * cs * 0.2f, py + ux * cs * 0.2f, px + uy * cs * 0.2f, py - ux * cs * 0.2f, stroke)
+                d += cs * 0.45f
+            }
+        }
     }
 
     private fun drawBgDecor(c: Canvas, n: Long) {
@@ -2305,6 +2363,16 @@ class BoardView(
                     parts += Particle(x, y + r * 0.22f - lift, (vis.nextFloat() - 0.5f) * cs, cs * 1.5f, 0xFFFFC107.toInt(), 0f, 0f, 0.35f, 0.35f, cs * 0.22f, PK.FLAME)
                     if (!lowFx) parts += Particle(x, y + r * 0.22f - lift, (vis.nextFloat() - 0.5f) * cs * 0.6f, cs * 0.3f, 0xFFBDBDBD.toInt(), 0f, 0f, 0.7f, 0.7f, cs * 0.15f, PK.SMOKE)
                 }
+            }
+            if (h.horse && k < steps) {   // the pawn rides a horse: drawn under it, facing the way it runs, kicking up dust
+                val a = h.pts[k]; val b = h.pts[k + 1]
+                val hs = cs * 1.7f; val gy = y + r * 0.22f - lift
+                c.save(); if (b.x < a.x) c.scale(-1f, 1f, x, gy)
+                tmpR.set(x - hs / 2, gy - hs * 0.72f, x + hs / 2, gy + hs * 0.28f)
+                c.drawBitmap(Art.powerSprite(Pw.HORSE, hs.toInt()), null, tmpR, bmpPaint)
+                c.restore()
+                if (!lowFx) parts += Particle(x, gy, (vis.nextFloat() - 0.5f) * cs, -cs * 0.4f, 0xFFBCAAA4.toInt(), 0f, 0f, 0.5f, 0.5f, cs * 0.14f, PK.SMOKE)
+                lift += cs * 0.4f
             }
             if (h.rocket && k < steps) {   // the pawn rides a rocket
                 val a = h.pts[k]; val b = h.pts[k + 1]

@@ -73,8 +73,11 @@ object Pw {
     const val PUSH = 16
     const val TORNADO = 17
     const val BANANA = 18
-    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯", "🌟", "⚡", "❄️", "❤️", "🎁", "🔄", "🌊", "🤸", "👊", "🌪️", "🍌")
-    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher", "Star Warp", "Lightning", "Blizzard", "Rescue", "Extra Roll", "Swap", "Flood", "Trampoline", "Push", "Tornado", "Banana Peel")
+    const val PLANT = 19
+    const val BRIDGE = 20
+    const val HORSE = 21
+    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯", "🌟", "⚡", "❄️", "❤️", "🎁", "🔄", "🌊", "🤸", "👊", "🌪️", "🍌", "🌺", "🌿", "🐎")
+    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher", "Star Warp", "Lightning", "Blizzard", "Rescue", "Extra Roll", "Swap", "Flood", "Trampoline", "Push", "Tornado", "Banana Peel", "Snap Plant", "Vine Bridge", "Horse")
     val INFO = arrayOf(
         "jumps 6 squares further",
         "can't be cut for 3 turns",
@@ -94,10 +97,13 @@ object Pw {
         "bounces your token 10 squares ahead in one jump",
         "rolls a dice and shoves the nearest enemy ahead of you back by that many squares",
         "sweeps the next 6 squares and tosses every token there up to 6 squares forward or back at random",
-        "you slide straight ahead to the next corner: hit an enemy and it is out and you stop there; hit nobody and you crash and go home"
+        "you slide straight ahead to the next corner: hit an enemy and it is out and you stop there; hit nobody and you crash and go home",
+        "a hungry plant chases the nearest enemy token within 6 squares, eats it and sends it home",
+        "a vine grows a bridge straight across to the next player's area: 13 squares ahead in one go",
+        "your token mounts a horse and rides the same number you rolled again, trampling every enemy on the way"
     )
     /** spawn weights (equal for everyone; only the board position is random) */
-    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1, 2, 1, 1, 2, 2, 1, 1, 2, 2, 1, 2)
+    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1, 2, 1, 1, 2, 2, 1, 1, 2, 2, 1, 2, 2, 1, 2)
 }
 
 class MoveResult {
@@ -240,6 +246,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         val res = MoveResult()
         val to = target(p, t, steps)
         pos[p][t] = to
+        lastSteps = steps
         if (to <= last) {
             val ti = tix(p, to)
             if (!isSafe(ti)) {
@@ -257,9 +264,41 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         return res
     }
 
+    private var lastSteps = 0
     private fun trigger(p: Int, t: Int, ti: Int, ty: Int, res: MoveResult) {
         res.tile = ty
         when (ty) {
+            Pw.PLANT -> {   // eats the nearest enemy within 6 squares either way (stars and shields protect)
+                var best = 99
+                val near = ArrayList<IntArray>()
+                for (q in 0 until n) {
+                    if (q == p || !active(q)) continue
+                    for (u in 0..3) {
+                        val r = pos[q][u]
+                        if (r !in 0..last || shield[q][u] != 0) continue
+                        val tk = tix(q, r)
+                        if (isSafe(tk)) continue
+                        val d = minOf((tk - ti + L) % L, (ti - tk + L) % L)
+                        if (d > 6) continue
+                        if (d < best) { best = d; near.clear() }
+                        if (d == best) near += intArrayOf(q, u, r)
+                    }
+                }
+                if (near.isNotEmpty()) { val v = near[powerRng.nextInt(near.size)]; res.blasted += v; sendHome(v[0], v[1]) }
+            }
+            Pw.BRIDGE -> res.rocketSteps = maxOf(0, minOf(13, last - pos[p][t]))
+            Pw.HORSE -> {
+                val cur = pos[p][t]
+                val d = if (cur + lastSteps > finish) 0 else lastSteps
+                for (k in 1..d) {
+                    val r = cur + k
+                    if (r > last) break
+                    val tk = tix(p, r)
+                    if (isSafe(tk)) continue
+                    for (v in enemiesOn(p, tk)) { res.blasted += v; sendHome(v[0], v[1]) }
+                }
+                res.rocketSteps = d
+            }
             Pw.ROCKET -> res.rocketSteps = min(6, finish - pos[p][t])
             Pw.SHIELD -> shield[p][t] = 3
             Pw.MAGIC -> magic[p] = min(3, magic[p] + 1)
@@ -625,6 +664,9 @@ object Bot {
                     Pw.BLIZZARD -> s += 25.0
                     Pw.HEART -> s += 30.0
                     Pw.BONUS -> s += 25.0
+                    Pw.PLANT -> s += 20.0
+                    Pw.BRIDGE -> s += 35.0
+                    Pw.HORSE -> s += 30.0
                     Pw.SWAP -> s += 30.0
                     Pw.LAUNCHER -> s += if (g.launchTargets(p).isNotEmpty()) 45.0 else 3.0
                     Pw.MINE -> s -= if (shielded) 5.0 else 40.0 + to * 0.8

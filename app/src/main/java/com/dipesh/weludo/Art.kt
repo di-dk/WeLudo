@@ -583,8 +583,8 @@ object Art {
                     c.restore()
                 }
             }
-            Pw.FLOOD, Pw.TRAMPOLINE, Pw.PUSH, Pw.TORNADO, Pw.BANANA -> {   // stand-in badge until artwork for these is added
-                val base = when (type) { Pw.FLOOD -> 0xFF0288D1.toInt(); Pw.TRAMPOLINE -> 0xFFFB8C00.toInt(); Pw.TORNADO -> 0xFF607D8B.toInt(); Pw.BANANA -> 0xFF7CB342.toInt(); else -> 0xFFD32F2F.toInt() }
+            Pw.FLOOD, Pw.TRAMPOLINE, Pw.PUSH, Pw.TORNADO, Pw.BANANA, Pw.PLANT, Pw.BRIDGE, Pw.HORSE -> {   // stand-in badge until artwork for these is added
+                val base = when (type) { Pw.FLOOD -> 0xFF0288D1.toInt(); Pw.TRAMPOLINE -> 0xFFFB8C00.toInt(); Pw.TORNADO -> 0xFF607D8B.toInt(); Pw.BANANA -> 0xFF7CB342.toInt(); Pw.PLANT -> 0xFF2E7D32.toInt(); Pw.BRIDGE -> 0xFF558B2F.toInt(); Pw.HORSE -> 0xFF8D6E63.toInt(); else -> 0xFFD32F2F.toInt() }
                 fill.color = darken(base, 0.4f); c.drawCircle(50f, 53f, 44f, fill)
                 fill.color = Color.WHITE
                 fill.shader = RadialGradient(40f, 38f, 60f, lighten(base, 0.5f), base, Shader.TileMode.CLAMP)
