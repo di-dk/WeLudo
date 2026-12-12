@@ -1405,7 +1405,7 @@ class BoardView(
             message("☠️ ${PNAMES[v[0]]} is out!", PCOLORS[v[0]]); emote(v[0], "💀", 400); sound.play("out"); wait = max(wait, 1300)
         }
         val rem = game.remaining()
-        if (rem.size <= 1) {
+        if (game.isOver()) {
             game.finalizeRanking()
             game.over = true
             phase = Phase.OVER
@@ -2604,6 +2604,13 @@ class BoardView(
         stroke.color = Color.WHITE
         stroke.strokeWidth = B * (if (cur) 0.07f + 0.03f * pulse else 0.055f)
         c.drawRoundRect(r, rad, rad, stroke)
+        if (game.teamPlay) {   // team letter on the corner of the box
+            val tr = B * 0.17f; val tx = r.left + tr * 0.5f; val ty = r.top + tr * 0.5f
+            fill.color = Color.WHITE; c.drawCircle(tx, ty, tr, fill)
+            fill.color = 0xFF1B1B2F.toInt(); c.drawCircle(tx, ty, tr * 0.82f, fill)
+            text.color = Color.WHITE; text.textSize = tr * 1.15f; text.shader = null
+            c.drawText(('A' + game.teamOf[p] % 26).toString(), tx, ty + tr * 0.4f, text)
+        }
         if (cur) {
             stroke.color = withAlpha(PCOLORS[p], (60 + 100 * pulse).toInt()); stroke.strokeWidth = B * 0.06f
             val g = B * (0.08f + 0.05f * pulse)

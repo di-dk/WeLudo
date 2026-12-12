@@ -54,6 +54,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var shakeOn = true
     private var instantRoll = false
     private var lowFx = false
+    private var teamCount = 0   // 0 = no teams, otherwise how many teams
     private var gfx = 0   // graphics: 0 high, 1 low effects, 2 performance (low effects, 30 frames a second, reduced resolution)
     private var emotesOn = true
     private var turnToast = false
@@ -129,6 +130,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         powerAll = prefs.getBoolean("powerAll", false)
         pwMask = prefs.getInt("pwMask", -1)
         pwFreq = prefs.getInt("pwFreq", 2).coerceIn(0, 4)
+        teamCount = prefs.getInt("teams", 0).coerceIn(0, 5)
         seats = prefs.getInt("seats", 4).coerceIn(4, 10)
     }
 
@@ -344,6 +346,21 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         seatRow.addView(label("$seats", 20f).apply { typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
         seatRow.addView(button("+", 0xFF4A4790.toInt(), 18f) { setSeats(seats + 1) }.apply { setPadding(0, dp(8), 0, dp(10)) }, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
         pc.addView(seatRow)
+        // team play: players are dealt into teams in seat order, so partners sit apart
+        val players = (0 until seats).filter { types[it] != PType.OFF }
+        val maxTeams = minOf(5, players.size / 2)
+        if (teamCount > maxTeams) teamCount = 0
+        pc.addView(button(if (teamCount == 0) "Teams: Off" else "Teams: $teamCount teams", 0xFF4A4790.toInt(), 14f) {
+            teamCount = if (teamCount == 0) 2 else teamCount + 1
+            if (teamCount > maxTeams) teamCount = 0
+            prefs.edit().putInt("teams", teamCount).apply(); showMenu()
+        }, lp(10))
+        if (teamCount >= 2) {
+            val lines = (0 until teamCount).joinToString("\n") { tm ->
+                "Team ${'A' + tm}:  " + players.filterIndexed { k, _ -> k % teamCount == tm }.joinToString(", ") { PNAMES[it] }
+            }
+            pc.addView(label(lines, 13f, 0xD9FFFFFF.toInt()).apply { gravity = Gravity.START; setLineSpacing(dp(3).toFloat(), 1f) }, lp(8))
+        }
         for (p in 0 until seats) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
@@ -541,7 +558,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             else if (mask == 0) Toast.makeText(this, "Switch on at least one power-up", Toast.LENGTH_SHORT).show()
             else {
                 started = true; dialog?.dismiss()
-                startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, true, mode, pwMask))
+                startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, true, mode, pwMask, teamsFor()))
             }
         }
         body.addView(go, lp(12))
@@ -759,12 +776,18 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         }
     }
 
+    /** Teams for the next game: the chosen number, as long as there are enough players for every team to have a partner. */
+    private fun teamsFor(): Int {
+        val players = (0 until seats).count { types[it] != PType.OFF }
+        return if (teamCount >= 2 && players >= teamCount * 2) teamCount else 0
+    }
+
     private fun newGame(power: Boolean, mode: Int = Mode.CLASSIC) {
         if (types.take(seats).count { it != PType.OFF } < 2) {
             Toast.makeText(this, "Pick at least 2 players", Toast.LENGTH_SHORT).show(); return
         }
         if (power) { showPowerSetup(mode); return }
-        startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, false, mode, pwMask))
+        startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, false, mode, pwMask, teamsFor()))
     }
 
     private fun startGame(g: Game) {
@@ -820,8 +843,14 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(16)); gravity = Gravity.CENTER_HORIZONTAL }
         val trophy = android.widget.ImageView(this); trophy.setImageBitmap(Art.powerSprite(Art.TROPHY, 192))
         body.addView(trophy, LinearLayout.LayoutParams(dp(84), dp(84)))
-        body.addView(label("WINNER", 12f, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.25f }, lp(6))
-        body.addView(label(PNAMES[win], 26f, PLIGHT[win]).apply { typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }, lp(2))
+        if (g.teamPlay) {
+            body.addView(label("WINNERS", 12f, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.25f }, lp(6))
+            body.addView(label(g.teamName(win), 26f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }, lp(2))
+            body.addView(label(g.ranking.filter { g.ally(it, win) }.joinToString("  ·  ") { PNAMES[it] }, 14f, 0xD9FFFFFF.toInt()), lp(2))
+        } else {
+            body.addView(label("WINNER", 12f, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.25f }, lp(6))
+            body.addView(label(PNAMES[win], 26f, PLIGHT[win]).apply { typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }, lp(2))
+        }
 
         fun cell(text: String, size: Float, color: Int, bold: Boolean = false) =
             label(text, size, color).apply { if (bold) typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }
@@ -839,20 +868,23 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(9), dp(12), dp(9))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat(); setColor(if (i == 0) 0x33FFC107 else 0x1AFFFFFF)
-                    if (i == 0) setStroke(dp(1), 0x99FFC107.toInt())
+                    val top = if (g.teamPlay) g.ally(p, win) else i == 0
+                    cornerRadius = dp(14).toFloat(); setColor(if (top) 0x33FFC107 else 0x1AFFFFFF)
+                    if (top) setStroke(dp(1), 0x99FFC107.toInt())
                 }
             }
-            val place = cell("${i + 1}", 14f, if (i < 3) 0xFF1B1B2F.toInt() else Color.WHITE, true).apply {
+            val tp = if (g.teamPlay) g.teamRank.indexOf(g.teamOf[p]).coerceAtLeast(0) else i   // place of the team, or of the player
+            val place = cell("${tp + 1}", 14f, if (tp < 3) 0xFF1B1B2F.toInt() else Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (i < 3) placeCol[i] else 0x33FFFFFF) }
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (tp < 3) placeCol[tp] else 0x33FFFFFF) }
             }
             row.addView(place, LinearLayout.LayoutParams(dp(28), dp(28)))
             val dot = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(PCOLORS[p]); setStroke(dp(2), Color.WHITE) } }
             row.addView(dot, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(12) })
             val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             name.addView(cell(PNAMES[p], 16f, Color.WHITE, true).apply { gravity = Gravity.START; ellipsize = android.text.TextUtils.TruncateAt.END })
-            if (g.types[p] == PType.BOT) name.addView(cell("Computer", 11f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START })
+            val sub = listOfNotNull(if (g.teamPlay) g.teamName(p) else null, if (g.types[p] == PType.BOT) "Computer" else null).joinToString(" · ")
+            if (sub.isNotEmpty()) name.addView(cell(sub, 11f, 0x99FFFFFF.toInt()).apply { gravity = Gravity.START })
             row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
             row.addView(cell("${g.kills[p]}", 16f, Color.WHITE, true), LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT))
             row.addView(cell("${g.deaths[p]}", 16f, 0xCCFFFFFF.toInt()), LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -952,7 +984,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "Star and start squares are safe. A token there cannot be cut or hit by any power except the Rocket Launcher (this can be switched off).",
             "A token needs an exact roll to get home. Getting home earns another roll.",
             "A token thrown onto a trap or pick-up by a power sets it off, just as if it had walked there.",
-            "The first player with all 4 tokens home wins. Play goes on for the other places."
+            "The first player with all 4 tokens home wins. Play goes on for the other places.",
+            "Teams: switch them on in the Players card. Players are dealt into teams in seat order, partners cannot cut or harm each other, and the first team with every member finished wins."
         ))
         pairs("CONTROLS", listOf(
             "Phone or tablet" to "Tap your dice or shake the device to roll, then tap a glowing token.",

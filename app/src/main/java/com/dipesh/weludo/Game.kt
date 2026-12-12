@@ -146,7 +146,9 @@ object Mode {
 
 class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Boolean, val powerMode: Boolean = false, val mode: Int = Mode.CLASSIC,
            /** Bit i set = power i may appear on the board. */
-           val pwMask: Int = -1) {
+           val pwMask: Int = -1,
+           /** Team play: 0 = everyone for themselves, otherwise the number of teams (2 or more). */
+           val teams: Int = 0) {
     /** Seats on the board (4 on the square board, 5–10 on the star boards). */
     val n = types.size
     /** Track length: 13 squares per seat. */
@@ -159,12 +161,32 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     var timeLeft = 300_000L
     private val powerRng = SecureRandom()   // fair dice for the Push power
 
-    fun fresh() = Game(types.copyOf(), safeStars, threeSixes, powerMode, mode, pwMask)
+    fun fresh() = Game(types.copyOf(), safeStars, threeSixes, powerMode, mode, pwMask, teams)
+
+    /** Team of each seat. Players are dealt into teams in seat order (A, B, A, B...), so partners sit apart. Without teams everyone is their own. */
+    val teamOf = IntArray(types.size).also { a ->
+        var k = 0
+        for (i in a.indices) a[i] = if (teams >= 2 && types[i] != PType.OFF) (k++) % teams else 100 + i
+    }
+    val teamPlay get() = teams >= 2
+    fun ally(p: Int, q: Int) = teamOf[p] == teamOf[q]
+    fun teamName(p: Int) = "Team " + ('A' + (teamOf[p] % 26))
+    /** Team order after finalizeRanking, best first. */
+    val teamRank = ArrayList<Int>()
+
+    /** True when the game is decided. With teams: one team has every member finished, or (Death Match) only one team still has tokens. */
+    fun isOver(): Boolean {
+        val rem = remaining()
+        if (!teamPlay) return rem.size <= 1
+        val alive = rem.map { teamOf[it] }.toSet()
+        val all = (0 until n).filter { active(it) }.map { teamOf[it] }.toSet()
+        return alive.size <= 1 || (mode != Mode.DEATH && alive.size < all.size)
+    }
 
     fun label(): String = when {
         mode == Mode.CLASSIC -> if (powerMode) "Power mode" else "Classic"
         else -> Mode.NAME[mode] + if (powerMode) " + Power" else ""
-    }
+    } + if (teamPlay) " · $teams teams" else ""
 
     fun homeCount(p: Int) = pos[p].count { it == finish }
     fun aliveCount(p: Int) = pos[p].count { it != Board.DEAD && it != finish }
@@ -182,6 +204,19 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
             }
             Mode.TIMED -> ranking += act.filter { it !in ranking }.sortedByDescending { score(it) }
             else -> ranking += act.filter { it !in ranking }.sortedByDescending { progress(it) }
+        }
+        if (teamPlay) {   // group the list by team, best team first, keeping each team's own order
+            val idx = HashMap<Int, Int>(); ranking.forEachIndexed { i, p -> idx[p] = i }
+            fun key(tm: Int): Double {
+                val mem = act.filter { teamOf[it] == tm }
+                if (mode == Mode.TIMED) return -mem.sumOf { score(it) }.toDouble()
+                val won = mode != Mode.DEATH && mem.all { done(it) }
+                return (if (won) -1e6 else 0.0) + mem.sumOf { idx[it] ?: 99 }.toDouble() / mem.size
+            }
+            val order = act.map { teamOf[it] }.distinct().sortedBy { key(it) }
+            val grouped = order.flatMap { tm -> ranking.filter { teamOf[it] == tm } }
+            ranking.clear(); ranking += grouped
+            teamRank.clear(); teamRank += order
         }
     }
 
@@ -233,7 +268,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     private fun enemiesOn(p: Int, ti: Int): List<IntArray> {
         val l = ArrayList<IntArray>()
         for (q in 0 until n) {
-            if (q == p || !active(q)) continue
+            if (ally(p, q) || !active(q)) continue
             for (u in 0..3) {
                 val r = pos[q][u]
                 if (r in 0..last && tix(q, r) == ti && shield[q][u] == 0) l += intArrayOf(q, u, r)
@@ -255,7 +290,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 for (v in enemiesOn(p, ti)) { res.captured += v; sendHome(v[0], v[1]) }
             }
             val fire = fires[ti]
-            if (fire != null && fire[0] != p && shield[p][t] == 0) {
+            if (fire != null && !ally(fire[0], p) && shield[p][t] == 0) {
                 res.burned = true; res.burnOwner = fire[0]
                 sendHome(p, t); deaths[p]++; kills[fire[0]]++
             } else if (powerMode) tiles.remove(ti)?.let { ty -> trigger(p, t, ti, ty, res) }
@@ -300,7 +335,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 var best = 99
                 val near = ArrayList<IntArray>()
                 for (q in 0 until n) {
-                    if (q == p || !active(q)) continue
+                    if (ally(p, q) || !active(q)) continue
                     for (u in 0..3) {
                         val r = pos[q][u]
                         if (r !in 0..last || shield[q][u] != 0) continue
@@ -435,12 +470,12 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 val bolts = minOf(cand.size, powerRng.nextInt(3) + 1)
                 for (i in 0 until bolts) {
                     val v = cand.removeAt(powerRng.nextInt(cand.size))
-                    if (v[0] == p) { res.selfStruck += v; deaths[p]++ } else res.blasted += v
+                    if (ally(v[0], p)) { res.selfStruck += v; deaths[v[0]]++ } else res.blasted += v
                     sendHome(v[0], v[1])
                 }
             }
             Pw.BLIZZARD -> for (q in 0 until n) {
-                if (q == p || !active(q)) continue
+                if (ally(p, q) || !active(q)) continue
                 for (u in 0..3) {
                     val r = pos[q][u]
                     if (r in 0..last && shield[q][u] == 0 && !isSafe(tix(q, r))) { frozen[q][u] = 2; res.frozenList += intArrayOf(q, u, r) }
@@ -455,7 +490,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 var best: IntArray? = null
                 var bestMine = pos[p][t]
                 for (q in 0 until n) {
-                    if (q == p || !active(q)) continue
+                    if (ally(p, q) || !active(q)) continue
                     for (u in 0..3) {
                         val r = pos[q][u]
                         if (r !in 0..last || shield[q][u] != 0 || isSafe(tix(q, r))) continue
@@ -507,7 +542,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     fun launchTargets(p: Int): List<IntArray> {
         val l = ArrayList<IntArray>()
         for (q in 0 until n) {
-            if (q == p || !active(q)) continue
+            if (ally(p, q) || !active(q)) continue
             for (u in 0..3) { val r = pos[q][u]; if (r in 0 until finish && shield[q][u] == 0) l += intArrayOf(q, u, r) }   // stars and safe squares give no cover
         }
         return l
@@ -598,7 +633,8 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         mode.toString(),
         timeLeft.toString(),
         fires.entries.joinToString(",") { "${it.key}:${it.value[0]}:${it.value[1]}" },
-        pwMask.toString()
+        pwMask.toString(),
+        teams.toString()
     ).joinToString("|")
 
     companion object {
@@ -615,7 +651,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 if (types.size !in 4..10) return null
                 val power = f.size > 7 && f[7] == "1"
                 val g = Game(types, f[1] == "1", f[2] == "1", power, if (f.size > 15) f[14].toInt().coerceIn(0, 3) else Mode.CLASSIC,
-                    if (f.size > 17) f[17].toInt() else -1)
+                    if (f.size > 17) f[17].toInt() else -1, if (f.size > 18) f[18].toInt().coerceIn(0, 5) else 0)
                 if (f.size > 15) g.timeLeft = f[15].toLong()
                 if (f.size > 16) f[16].split(",").filter { it.isNotEmpty() }.forEach { val q = it.split(":"); g.fires[q[0].toInt()] = intArrayOf(q[1].toInt(), q[2].toInt()) }
                 g.current = f[3].toInt()
@@ -627,7 +663,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                     grid(f[9], g.shield); grid(f[10], g.frozen)
                     row(f[11], g.magic); row(f[12], g.kills); row(f[13], g.deaths)
                 }
-                if (g.remaining().size < 2) null else g
+                if (g.isOver()) null else g
             } catch (e: Exception) {
                 null
             }
@@ -676,7 +712,7 @@ object Bot {
             val ti = g.tix(p, to)
             if (!g.isSafe(ti)) {
                 for (q in 0 until g.n) {
-                    if (q == p || !g.active(q)) continue
+                    if (g.ally(p, q) || !g.active(q)) continue
                     for (u in 0..3) {
                         val r = g.pos[q][u]
                         if (r in 0..g.last && g.tix(q, r) == ti && g.shield[q][u] == 0) s += 55.0 + r * 0.8
@@ -711,7 +747,7 @@ object Bot {
                 }
             }
             if (g.shield[p][t] == 0) s -= danger(g, p, ti) * 26.0
-            g.fires[ti]?.let { if (it[0] != p && g.shield[p][t] == 0) s -= 70.0 + to * 0.8 }
+            g.fires[ti]?.let { if (!g.ally(it[0], p) && g.shield[p][t] == 0) s -= 70.0 + to * 0.8 }
         }
         if (from in 0..g.last && g.shield[p][t] == 0) {
             val fi = g.tix(p, from)
@@ -728,7 +764,7 @@ object Bot {
         if (g.isSafe(ti)) return 0
         var n = 0
         for (q in 0 until g.n) {
-            if (q == p || !g.active(q)) continue
+            if (g.ally(p, q) || !g.active(q)) continue
             val rt = (ti - 13 * q + g.L) % g.L
             for (u in 0..3) {
                 val r = g.pos[q][u]
