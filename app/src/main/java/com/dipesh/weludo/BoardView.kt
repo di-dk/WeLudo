@@ -2053,7 +2053,7 @@ class BoardView(
         if (picking) drawPicker(c, pulse)
         if (phase == Phase.FLOOD) drawFloodPicker(c, pulse)
 
-        if (!paused) postInvalidateOnAnimation()
+        if (!paused) { if (perf) postInvalidateDelayed(28) else postInvalidateOnAnimation() }
     }
 
     /** Vine bridges: a green span that grows from one square to the other, with planks across it. */
