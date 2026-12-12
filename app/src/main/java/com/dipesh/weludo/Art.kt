@@ -562,6 +562,16 @@ object Art {
                     c.restore()
                 }
             }
+            Pw.FLOOD, Pw.TRAMPOLINE, Pw.PUSH -> {   // stand-in badge until artwork for these is added
+                val base = when (type) { Pw.FLOOD -> 0xFF0288D1.toInt(); Pw.TRAMPOLINE -> 0xFFFB8C00.toInt(); else -> 0xFFD32F2F.toInt() }
+                fill.color = darken(base, 0.4f); c.drawCircle(50f, 53f, 44f, fill)
+                fill.color = Color.WHITE
+                fill.shader = RadialGradient(40f, 38f, 60f, lighten(base, 0.5f), base, Shader.TileMode.CLAMP)
+                c.drawCircle(50f, 50f, 44f, fill); fill.shader = null
+                stroke.color = Color.WHITE; stroke.strokeWidth = 3.5f; c.drawCircle(50f, 50f, 44f, stroke)
+                emoji.textSize = 50f
+                c.drawText(Pw.ICON[type], 50f, 68f, emoji)
+            }
             else -> {   // ice crystal
                 val px = floatArrayOf(50f, 80f, 80f, 50f, 20f, 20f)
                 val py = floatArrayOf(4f, 30f, 70f, 96f, 70f, 30f)

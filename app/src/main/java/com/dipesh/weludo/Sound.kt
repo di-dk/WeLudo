@@ -31,7 +31,7 @@ class Sound(ctx: Context) {
     private val rnd = Random(7)
 
     init {
-        val dir = File(ctx.filesDir, "snd_v11").apply { mkdirs() }
+        val dir = File(ctx.filesDir, "snd_v12").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
@@ -39,7 +39,7 @@ class Sound(ctx: Context) {
             "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd,
             "collect" to ::collect, "whoosh" to ::whoosh, "fuse" to ::fuse, "start" to ::startJingle,
             "pop" to ::pop, "slash" to ::slash, "firework" to ::firework, "drop" to ::drop,
-            "tick" to ::tick, "gong" to ::gong, "out" to ::out, "die" to ::die, "launch" to ::launch, "shatter" to ::shatter, "thunder" to ::thunder
+            "tick" to ::tick, "gong" to ::gong, "out" to ::out, "die" to ::die, "launch" to ::launch, "shatter" to ::shatter, "thunder" to ::thunder, "boing" to ::boing, "splash" to ::splash
         )
         Thread {   // synthesize off the UI thread so the first launch is not delayed
         for ((name, gen) in gens) {
@@ -350,6 +350,29 @@ class Sound(ctx: Context) {
         addTone(b, 0.05, 1.3, 70.0, 38.0, 0.9, 2.2, 0.7)
         var t = 0.2
         while (t < 1.1) { addNoise(b, t, 0.12, 0.4 * (1.2 - t), 14.0); t += 0.1 + rnd.nextDouble() * 0.15 }
+        return b
+    }
+
+    private fun boing(): FloatArray {
+        val b = buf(0.6)
+        val n = (0.5 * sr).toInt()
+        var ph = 0.0
+        for (i in 0 until n) {   // a springy wobble that rises and settles
+            val t = i.toDouble() / sr
+            val f = 220.0 + 420.0 * t * 2 + 90.0 * Math.sin(2 * Math.PI * 14 * t) * Math.exp(-5 * t)
+            ph += 2 * Math.PI * f / sr
+            b[i] += (0.8 * Math.exp(-5.5 * t) * (Math.sin(ph) + 0.4 * Math.sin(2 * ph))).toFloat()
+        }
+        return b
+    }
+
+    private fun splash(): FloatArray {
+        val b = buf(1.1)
+        addNoise(b, 0.0, 0.25, 1.0, 9.0)
+        addNoise(b, 0.1, 0.9, 0.6, 3.5)
+        addTone(b, 0.0, 0.3, 180.0, 70.0, 0.6, 8.0, 0.4)
+        var t = 0.15
+        while (t < 0.9) { addTone(b, t, 0.06, 900.0 + rnd.nextDouble() * 1800, 600.0, 0.12 * (1.0 - t), 40.0); t += 0.03 + rnd.nextDouble() * 0.06 }   // droplets
         return b
     }
 

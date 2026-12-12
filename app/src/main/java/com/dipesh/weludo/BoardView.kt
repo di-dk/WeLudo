@@ -136,7 +136,7 @@ class BoardView(
     private val turnToast: Boolean = false
 ) : View(ctx) {
 
-    enum class Phase { ROLL, ROLLING, CHOOSE, MOVING, BUSY, TARGET, OVER }
+    enum class Phase { ROLL, ROLLING, CHOOSE, MOVING, BUSY, TARGET, FLOOD, OVER }
 
     var phase = Phase.BUSY
         private set
@@ -250,7 +250,8 @@ class BoardView(
     private class LineBurst(val x: Float, val y: Float, val start: Long, val color: Int, val radius: Float)
     private val lineBursts = ArrayList<LineBurst>()
     private val powerCols = intArrayOf(0xFFFF9800.toInt(), 0xFF4DD0E1.toInt(), 0xFFFFD54F.toInt(), 0xFFFF5722.toInt(), 0xFFFF7043.toInt(), 0xFFFF1744.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5252.toInt(),
-        0xFFFFD54F.toInt(), 0xFFFFF176.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5C8D.toInt(), 0xFFFF5252.toInt(), 0xFF69F0AE.toInt())
+        0xFFFFD54F.toInt(), 0xFFFFF176.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5C8D.toInt(), 0xFFFF5252.toInt(), 0xFF69F0AE.toInt(),
+        0xFF29B6F6.toInt(), 0xFFFFA726.toInt(), 0xFFEF5350.toInt())
     private fun burstLines(at: PointF, color: Int, radius: Float, delay: Long = 0) { lineBursts += LineBurst(at.x, at.y, now() + delay, color, radius) }
     private val flameCols = intArrayOf(0xFFE64A19.toInt(), 0xFFFF9800.toInt(), 0xFFFFEB3B.toInt(), 0xFFFFFFFF.toInt())
 
@@ -427,6 +428,69 @@ class BoardView(
     private var tsel = 0
     private var toastStart = 0L
     private var toastP = 0
+
+    private val floodR = Array(2) { RectF() }
+    private var fsel = 1
+
+    /** Flood: every token on the track slides one square the chosen way, carried by a wave. */
+    private fun doFlood(dir: Int) {
+        if (phase != Phase.FLOOD && phase != Phase.BUSY) return
+        val acc = launchAcc ?: return
+        launchAcc = null
+        phase = Phase.BUSY
+        val p = launchP; val t = launchT
+        val before = Array(np) { q -> Array(4) { u -> posOf(q, game.pos[q][u], u) } }
+        val moved = game.flood(dir)
+        sound.play("splash"); flash(0xFF29B6F6.toInt(), 600, 110)
+        val mid = boardCenter()
+        for (i in 0..2) rings += Ring(mid.x, mid.y, now() + i * 160L, 900, 0xFF81D4FA.toInt(), bs * 0.6f)
+        repeat(fx(70)) {   // spray thrown up across the board
+            val life = 0.8f + vis.nextFloat() * 0.7f
+            parts += Particle(bx + vis.nextFloat() * bs, by + vis.nextFloat() * bs, (vis.nextFloat() - 0.5f) * cs * 5f, -cs * (2f + vis.nextFloat() * 5f),
+                if (vis.nextBoolean()) 0xFF4FC3F7.toInt() else Color.WHITE, 0f, 0f, life, life, cs * (0.07f + vis.nextFloat() * 0.07f), PK.SPARK)
+        }
+        moved.forEachIndexed { i, v ->
+            val from = before[v[0]][v[1]]; val to = posOf(v[0], v[3], v[1])
+            flies += Fly(v[0], v[1], from, to, now() + i * 40L, spd(600))
+            rings += Ring(from.x, from.y, now() + i * 40L, 450, 0xFF29B6F6.toInt(), cs * 1.2f)
+        }
+        message(if (moved.isEmpty()) "🌊 Flood — nobody on the track" else "🌊 Flood! Everyone ${if (dir > 0) "forward" else "back"} 1", 0xFF29B6F6.toInt())
+        emote(p, pick("😈", "😎", "🌊")); emoteOthers(p) { pick("😫", "😤", "🥴", "😮") }
+        after(1300) { conclude(p, t, MoveResult(), acc, 300) }
+        invalidate()
+    }
+
+    private fun drawFloodPicker(c: Canvas, pulse: Float) {
+        fill.shader = null
+        fill.color = 0x99000000.toInt()
+        c.drawRect(0f, 0f, vw, vh, fill)
+        val pw = bs * 0.92f; val ph = bs * 0.36f
+        val l = bx + (bs - pw) / 2; val tp = by + (bs - ph) / 2
+        fill.color = Color.WHITE
+        fill.shader = LinearGradient(0f, tp, 0f, tp + ph, 0xFF4FC3F7.toInt(), 0xFF01579B.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(l, tp, l + pw, tp + ph, cs * 0.6f, cs * 0.6f, fill)
+        fill.shader = null
+        stroke.color = Color.WHITE; stroke.strokeWidth = cs * 0.12f
+        c.drawRoundRect(l, tp, l + pw, tp + ph, cs * 0.6f, cs * 0.6f, stroke)
+        text.textSize = cs * 0.62f; text.color = Color.WHITE
+        c.drawText("🌊 Flood — push every token 1 square", l + pw / 2, tp + ph * 0.24f, text)
+        val bw = pw * 0.42f; val bh = ph * 0.36f
+        val labels = arrayOf("◀  Back", "Forward  ▶")
+        for (i in 0..1) {
+            val x0 = l + pw * 0.05f + i * (bw + pw * 0.06f); val y0 = tp + ph * 0.38f
+            floodR[i].set(x0, y0, x0 + bw, y0 + bh)
+            val selected = usingKeys && fsel == i
+            fill.color = if (selected) Color.WHITE else 0xFFE1F5FE.toInt()
+            c.drawRoundRect(floodR[i], bh * 0.3f, bh * 0.3f, fill)
+            stroke.color = if (selected) 0xFFFFC107.toInt() else 0xFF01579B.toInt(); stroke.strokeWidth = cs * (if (selected) 0.14f + 0.05f * pulse else 0.07f)
+            c.drawRoundRect(floodR[i], bh * 0.3f, bh * 0.3f, stroke)
+            text.textSize = bh * 0.42f; text.color = 0xFF01579B.toInt()
+            c.drawText(labels[i], floodR[i].centerX(), floodR[i].centerY() + bh * 0.15f, text)
+        }
+        text.textSize = cs * 0.4f; text.color = 0xDDFFFFFF.toInt()
+        c.drawText("Tokens on stars, in yards and in home columns do not move", l + pw / 2, tp + ph * 0.92f, text)
+        text.color = Color.WHITE
+    }
 
     /** Rocket launcher: the missile arcs to the chosen token, which is blown home; the shooter recoils 2 squares. */
     private fun fireLauncher(v: IntArray) {
@@ -826,15 +890,17 @@ class BoardView(
 
         if (res.tile >= 0) { powerPop(res.tile, landPt); sound.play("collect", 1f, 0.7f); burstLines(landPt, powerCols[res.tile], cs * 2.8f); burstLines(landPt, Color.WHITE, cs * 1.8f, 120) }
         when (res.tile) {
-            Pw.ROCKET, Pw.WARP -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until game.finish) {
+            Pw.ROCKET, Pw.WARP, Pw.TRAMPOLINE -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until game.finish) {
                 val cur = game.pos[p][t]
-                sound.play("rocket")
-                debris(landPt, 12); sunRays(landPt, 0xFFFF9800.toInt(), 700, cs * 2.4f)
-                message(if (res.tile == Pw.WARP) "🌟 Star Warp! +${res.rocketSteps}" else "🚀 Rocket! +${res.rocketSteps}", PCOLORS[p])
+                val tramp = res.tile == Pw.TRAMPOLINE
+                sound.play(if (tramp) "boing" else "rocket")
+                if (!tramp) debris(landPt, 12)
+                sunRays(landPt, 0xFFFF9800.toInt(), 700, cs * 2.4f)
+                message(when (res.tile) { Pw.WARP -> "🌟 Star Warp! +${res.rocketSteps}"; Pw.TRAMPOLINE -> "🤸 Trampoline! +${res.rocketSteps}"; else -> "🚀 Rocket! +${res.rocketSteps}" }, PCOLORS[p])
                 emote(p, pick("🤩", "😆", "🥳"))
                 rings += Ring(landPt.x, landPt.y, now(), 450, 0xFFFFAB40.toInt(), cs * 2f)
                 flash(0xFFFF9800.toInt(), 250, 60)
-                explosion(landPt, 0.5f)
+                if (!tramp) explosion(landPt, 0.5f)
                 acc.hit = acc.hit || res.captured.isNotEmpty()
                 val pts = ArrayList<PointF>()
                 pts += posOf(p, cur, t)
@@ -842,8 +908,11 @@ class BoardView(
                 val delay = if (res.captured.isNotEmpty()) 650L else 350L
                 after(delay) {
                     phase = Phase.MOVING
-                    hop = Hop(p, t, pts, now(), spd(75), res.tile == Pw.ROCKET)
-                    after(75L * (pts.size - 1) + 60) {
+                    // a trampoline is one high bounce straight to the landing square; the others travel square by square
+                    val path: List<PointF> = if (tramp) listOf(pts.first(), pts.last()) else pts
+                    val stepMs = if (tramp) 750L else 75L
+                    hop = Hop(p, t, path, now(), spd(stepMs), res.tile == Pw.ROCKET)
+                    after(stepMs * (path.size - 1) + 60) {
                         val end = pts.last(); rings += Ring(end.x, end.y, now(), 400, Color.WHITE, cs * 1.5f); puff(end, 8)
                         finishMove(p, t, res.rocketSteps, acc)
                     }
@@ -897,10 +966,15 @@ class BoardView(
             Pw.TNT -> {
                 // the pawn throws a stick of dynamite onto each of the 2 squares either side; it is never hurt itself
                 sound.play("fuse")
-                message("🧨 TNT! Blasts 2 squares each side", 0xFFFF7043.toInt())
-                val ti0 = game.tix(p, game.pos[p][t].coerceIn(0, game.last))
-                auras += Aura(p, t, 4, now(), 1700)
-                popups += Popup(landPt.x, landPt.y - cs * 1.7f, now(), "SAFE", 0xFF69F0AE.toInt())
+                message("🧨 TNT! It blasts everyone near, you too", 0xFFFF7043.toInt())
+                val ti0 = game.tix(p, (if (res.selfHit) res.selfFrom else game.pos[p][t]).coerceIn(0, game.last))
+                zones += Zone(landPt.x, landPt.y, now(), spd(560), false)
+                if (res.selfHit) flyHome(p, t, landPt, spd(560))
+                else popups += Popup(landPt.x, landPt.y - cs * 1.7f, now(), "BLOCKED", 0xFF4DD0E1.toInt())
+                after(560) {   // the stick left on the pawn's own square
+                    explosion(landPt, 1.2f); sound.play("boom"); shake(cs * 0.35f); debris(landPt, 14)
+                    decals += Decal(landPt.x, landPt.y, now(), 4500, cs * 0.9f, 0xFF3E2723.toInt())
+                }
                 val offs = intArrayOf(-1, 1, -2, 2)
                 for (i in 0..3) {
                     val tk = (ti0 + offs[i] + game.L) % game.L
@@ -922,7 +996,7 @@ class BoardView(
                     flyHome(v[0], v[1], posOf(v[0], v[2], v[1]), spd(150L + order * 120L + 400L))
                     emote(v[0], pick("😵", "🤯", "😭"), 900)
                 }
-                emote(p, if (res.blasted.isEmpty()) pick("😅", "🙃") else pick("🤯", "😈", "💥"), 700)
+                emote(p, if (res.selfHit) pick("😵", "🤯", "😭") else pick("😌", "😎"), 700)
                 after(1050) {
                     flash(Color.WHITE, 250, 90)
                     if (res.blasted.isNotEmpty()) {
@@ -931,6 +1005,42 @@ class BoardView(
                     } else message("🧨 Nobody was in the blast", 0xFFB0BEC5.toInt())
                 }
                 wait = max(wait, 1800)
+            }
+            Pw.FLOOD -> {
+                acc.hit = acc.hit || res.captured.isNotEmpty()
+                launchP = p; launchT = t; launchAcc = acc; fsel = 1
+                sound.play("power")
+                if (isHumanTurn()) {
+                    phase = Phase.FLOOD
+                } else {   // the bot pushes forward when it has more tokens on the track than its rivals, otherwise back
+                    var mine = 0; var theirs = 0
+                    for (q in 0 until np) for (u in 0..3) {
+                        val r = game.pos[q][u]
+                        if (r in 0..game.last && !game.isSafe(game.tix(q, r))) { if (q == p) mine += 2 else theirs++ }
+                    }
+                    phase = Phase.BUSY
+                    after(700) { doFlood(if (mine > theirs) 1 else -1) }
+                }
+                invalidate()
+                return
+            }
+            Pw.PUSH -> {
+                if (res.pushed.isEmpty()) { message("👊 Push — nobody ahead of you", 0xFFB0BEC5.toInt()); emote(p, pick("😅", "🙃")) }
+                else {
+                    val v = res.pushed[0]
+                    val from = posOf(v[0], v[2], v[1]); val to = posOf(v[0], v[3], v[1])
+                    sound.play("capture"); sound.play("land", 0.7f)
+                    projs += Proj(landPt, from, now(), 260, 0xFFEF5350.toInt(), false)
+                    flies += Fly(v[0], v[1], from, to, now() + spd(260), spd(600))
+                    after(260) {
+                        shake(cs * 0.25f); burstLines(from, 0xFFEF5350.toInt(), cs * 2.2f); punch(from, 0.05f)
+                        rings += Ring(from.x, from.y, now(), 450, 0xFFEF5350.toInt(), cs * 1.8f)
+                        popups += Popup(from.x, from.y - cs, now(), "👊 -${v[2] - v[3]}", 0xFFEF5350.toInt())
+                    }
+                    message("👊 Rolled ${res.pushRoll}: ${PNAMES[v[0]]} shoved back ${v[2] - v[3]}", 0xFFEF5350.toInt())
+                    emote(p, pick("😎", "💪", "😈")); emote(v[0], pick("😤", "😡", "😵"), 500)
+                    wait = max(wait, 1200)
+                }
             }
             Pw.LIGHTNING -> {
                 sound.play("thunder"); flash(Color.WHITE, 260, 150)
@@ -1393,6 +1503,8 @@ class BoardView(
                 if (dd < bd) { bd = dd; best = t }
             }
             if (best >= 0 && bd < cs * 1.3f) move(best)
+        } else if (phase == Phase.FLOOD) {
+            for (i in 0..1) if (floodR[i].contains(x, y)) { doFlood(if (i == 0) -1 else 1); return true }
         } else if (phase == Phase.TARGET) {
             var hit: IntArray? = null
             var bd = Float.MAX_VALUE
@@ -1418,6 +1530,7 @@ class BoardView(
                     phase == Phase.ROLL -> roll(null)
                     phase == Phase.CHOOSE && moves.isNotEmpty() -> move(moves[sel.coerceIn(0, moves.size - 1)])
                     phase == Phase.TARGET && launchTargets.isNotEmpty() -> fireLauncher(launchTargets[tsel.coerceIn(0, launchTargets.size - 1)])
+                    phase == Phase.FLOOD -> doFlood(if (fsel == 0) -1 else 1)
                 }
             }
             return true
@@ -1428,6 +1541,7 @@ class BoardView(
                 val dir = if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
                 if (picking) { pickSel = (pickSel + dir + 6) % 6; sound.play("click"); invalidate() }
                 else if (phase == Phase.CHOOSE && moves.isNotEmpty()) { sel = (sel + dir + moves.size) % moves.size; sound.play("click"); invalidate() }
+                else if (phase == Phase.FLOOD) { fsel = if (dir < 0) 0 else 1; sound.play("click"); invalidate() }
                 else if (phase == Phase.TARGET && launchTargets.isNotEmpty()) { tsel = (tsel + dir + launchTargets.size) % launchTargets.size; sound.play("click"); invalidate() }
                 return true
             }
@@ -1709,6 +1823,7 @@ class BoardView(
         drawTurnToast(c, n)
         drawMessage(c, n)
         if (picking) drawPicker(c, pulse)
+        if (phase == Phase.FLOOD) drawFloodPicker(c, pulse)
 
         if (!paused) postInvalidateOnAnimation()
     }
@@ -1988,7 +2103,7 @@ class BoardView(
                 val ef = f * f * (3 - 2 * f)
                 val a = h.pts[k]; val b = h.pts[k + 1]
                 x = a.x + (b.x - a.x) * ef; y = a.y + (b.y - a.y) * ef
-                lift = sin(f * PI).toFloat() * cs * (if (steps == 1) 1.3f else 0.6f)
+                lift = sin(f * PI).toFloat() * cs * (if (steps == 1) max(1.3f, hypot(b.x - a.x, b.y - a.y) / cs * 0.4f) else 0.6f)
                 if (!lowFx && !h.rocket) parts += Particle(x + (vis.nextFloat() - 0.5f) * cs * 0.3f, y - lift, (vis.nextFloat() - 0.5f) * cs,
                     -cs * 0.5f, PLIGHT[h.p], 0f, 0f, 0.4f, 0.4f, cs * 0.07f, PK.SPARK)   // glitter trail
                 if (h.rocket) {

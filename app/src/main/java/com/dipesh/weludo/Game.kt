@@ -68,14 +68,17 @@ object Pw {
     const val HEART = 11
     const val BONUS = 12
     const val SWAP = 13
-    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯", "🌟", "⚡", "❄️", "❤️", "🎁", "🔄")
-    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher", "Star Warp", "Lightning", "Blizzard", "Rescue", "Extra Roll", "Swap")
+    const val FLOOD = 14
+    const val TRAMPOLINE = 15
+    const val PUSH = 16
+    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯", "🌟", "⚡", "❄️", "❤️", "🎁", "🔄", "🌊", "🤸", "👊")
+    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher", "Star Warp", "Lightning", "Blizzard", "Rescue", "Extra Roll", "Swap", "Flood", "Trampoline", "Push")
     val INFO = arrayOf(
         "jumps 6 squares further",
         "can't be cut for 3 turns",
         "pick your next dice number",
         "sets the next 6 squares on fire for 3 rounds; enemies there burn",
-        "throws dynamite 2 squares each way; enemies there are blasted, you are safe",
+        "blasts every token within 2 squares each way, and the token that set it off too",
         "blows up under your token and sends it back home",
         "freezes your token so it misses a turn",
         "fire a rocket at any enemy token you choose; the recoil pushes your token back 2 squares",
@@ -84,10 +87,13 @@ object Pw {
         "freezes every unshielded enemy token on the track for a turn",
         "brings one of your tokens out of the yard onto your start square",
         "roll the dice again",
-        "swaps places with the best-placed enemy token ahead of you"
+        "swaps places with the best-placed enemy token ahead of you",
+        "you choose a direction and every token on the track moves 1 square that way (not on stars, not in a yard or home column)",
+        "bounces your token 10 squares ahead in one jump",
+        "rolls a dice and shoves the nearest enemy ahead of you back by that many squares"
     )
     /** spawn weights (equal for everyone; only the board position is random) */
-    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1, 2, 1, 1, 2, 2, 1)
+    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1, 2, 1, 1, 2, 2, 1, 1, 2, 2)
 }
 
 class MoveResult {
@@ -110,6 +116,9 @@ class MoveResult {
     var bonus = false                      // extra roll
     var swapped: IntArray? = null          // [player, token, their old rel, their new rel]
     var swapFrom = -1                      // own rel before the swap
+    val pushed = ArrayList<IntArray>()     // [player, token, old rel, new rel] moved back by a flood or push
+    var pushRoll = 0                       // the dice rolled by a Push
+    var flood = false                      // picked up a flood: a direction must be chosen
 }
 
 object Mode {
@@ -133,6 +142,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     fun tix(p: Int, rel: Int) = (13 * p + rel) % L
 
     var timeLeft = 300_000L
+    private val powerRng = SecureRandom()   // fair dice for the Push power
 
     fun fresh() = Game(types.copyOf(), safeStars, threeSixes, powerMode, mode, pwMask)
 
@@ -258,6 +268,23 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                     if (isSafe(tk)) continue
                     for (v in enemiesOn(p, tk)) { res.blasted += v; sendHome(v[0], v[1]) }
                 }
+                // the blast catches the token that set it off as well, unless a shield takes it
+                if (shield[p][t] > 0) { shield[p][t] = 0; res.shieldBlocked = true }
+                else { res.selfHit = true; res.selfFrom = pos[p][t]; sendHome(p, t); deaths[p]++ }
+            }
+            Pw.FLOOD -> res.flood = true
+            Pw.TRAMPOLINE -> res.rocketSteps = min(10, finish - pos[p][t])
+            Pw.PUSH -> for (k in 1..12) {
+                val tk = (ti + k) % L
+                if (isSafe(tk)) continue
+                val e = enemiesOn(p, tk).filter { it[2] > 0 }
+                if (e.isEmpty()) continue
+                val v = e.maxByOrNull { it[2] } ?: continue
+                val roll = powerRng.nextInt(6) + 1
+                val nr = maxOf(0, v[2] - roll)
+                pos[v[0]][v[1]] = nr
+                res.pushed += intArrayOf(v[0], v[1], v[2], nr); res.pushRoll = roll
+                break
             }
             Pw.LAUNCHER -> res.launcher = true
             Pw.WARP -> {
@@ -285,7 +312,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 if (q == p || !active(q)) continue
                 for (u in 0..3) {
                     val r = pos[q][u]
-                    if (r in 0..last && shield[q][u] == 0) { frozen[q][u] = 2; res.frozenList += intArrayOf(q, u, r) }
+                    if (r in 0..last && shield[q][u] == 0 && !isSafe(tix(q, r))) { frozen[q][u] = 2; res.frozenList += intArrayOf(q, u, r) }
                 }
             }
             Pw.HEART -> {
@@ -300,7 +327,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                     if (q == p || !active(q)) continue
                     for (u in 0..3) {
                         val r = pos[q][u]
-                        if (r !in 0..last || shield[q][u] != 0) continue
+                        if (r !in 0..last || shield[q][u] != 0 || isSafe(tix(q, r))) continue
                         val mine = (tix(q, r) - 13 * p + L) % L      // where I would be, in my own lap
                         val theirs = (ti - 13 * q + L) % L           // where they would be, in theirs
                         if (mine <= last && theirs <= last && mine > bestMine) { bestMine = mine; best = intArrayOf(q, u, r, theirs) }
@@ -322,12 +349,33 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         }
     }
 
+    /**
+     * Flood: every token on the shared track, whoever owns it, moves one square forward (dir = 1) or back (dir = -1).
+     * Tokens on a star or start square, in a yard or in a home column stay where they are.
+     * Returns [player, token, old rel, new rel] for each token that moved.
+     */
+    fun flood(dir: Int): List<IntArray> {
+        val moved = ArrayList<IntArray>()
+        for (q in 0 until n) {
+            if (!active(q)) continue
+            for (u in 0..3) {
+                val r = pos[q][u]
+                if (r !in 0..last || isSafe(tix(q, r))) continue
+                val nr = r + dir
+                if (nr < 0 || nr > last) continue      // never pushed off the track into a yard or home column
+                pos[q][u] = nr
+                moved += intArrayOf(q, u, r, nr)
+            }
+        }
+        return moved
+    }
+
     /** Enemy tokens a rocket launcher can hit: anything out of its yard and not yet finished; only a Shield protects. */
     fun launchTargets(p: Int): List<IntArray> {
         val l = ArrayList<IntArray>()
         for (q in 0 until n) {
             if (q == p || !active(q)) continue
-            for (u in 0..3) { val r = pos[q][u]; if (r in 0 until finish && shield[q][u] == 0) l += intArrayOf(q, u, r) }
+            for (u in 0..3) { val r = pos[q][u]; if (r in 0 until finish && shield[q][u] == 0 && !(r <= last && isSafe(tix(q, r)))) l += intArrayOf(q, u, r) }
         }
         return l
     }
@@ -504,7 +552,10 @@ object Bot {
                     Pw.SHIELD -> s += 18.0
                     Pw.MAGIC -> s += 20.0
                     Pw.FIRE -> s += if (g.fireTarget(p, ti) != null) 50.0 else 5.0
-                    Pw.TNT -> s += 25.0
+                    Pw.TNT -> s -= if (shielded) 0.0 else 30.0 + to * 0.6
+                    Pw.FLOOD -> s += 25.0
+                    Pw.TRAMPOLINE -> s += 28.0
+                    Pw.PUSH -> s += 18.0
                     Pw.WARP -> s += 20.0
                     Pw.LIGHTNING -> s += 40.0
                     Pw.BLIZZARD -> s += 25.0
