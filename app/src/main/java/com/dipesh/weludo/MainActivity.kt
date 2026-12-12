@@ -263,15 +263,15 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             modeCard("Power", "$pwOn power-ups in play", 0xFF8E24AA.toInt()) { newGame(true) },
             modeCard("Quick", "First 2 tokens home", 0xFF00897B.toInt()) { newGame(powerAll, Mode.QUICK) },
             modeCard("5 Minutes", "Best score on the clock", 0xFF1565C0.toInt()) { newGame(powerAll, Mode.TIMED) },
-            modeCard("Death Match", "Cut tokens are gone", 0xFFC62828.toInt()) { newGame(powerAll, Mode.DEATH) },
-            modeCard("Power-ups", "Choose which appear", 0xFF4A4790.toInt()) { showPowers() }
+            modeCard("Death Match", "Cut tokens are gone", 0xFFC62828.toInt()) { newGame(powerAll, Mode.DEATH) }
         )
-        for (r in 0 until 3) {
+        for (r in 0 until 2) {
             val rowL = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             rowL.addView(tiles[r * 2], LinearLayout.LayoutParams(0, dp(96), 1f).apply { rightMargin = dp(10) })
             rowL.addView(tiles[r * 2 + 1], LinearLayout.LayoutParams(0, dp(96), 1f))
             left.addView(rowL, lp(if (r == 0) 8 else 10))
         }
+        left.addView(tiles[4], LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96)).apply { topMargin = dp(10) })
         left.addView(switchRow("Power-ups in Quick, 5 Minutes and Death Match", powerAll) { on ->
             powerAll = on; prefs.edit().putBoolean("powerAll", on).apply()
         }, lp(12))
