@@ -55,6 +55,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var instantRoll = false
     private var lowFx = false
     private var emotesOn = true
+    private var turnToast = false
     private var powerAll = false
 
     private val avatarViews = arrayOfNulls<AvatarView>(10)
@@ -95,6 +96,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         instantRoll = prefs.getBoolean("instant", false)
         lowFx = prefs.getBoolean("lowfx", false)
         emotesOn = prefs.getBoolean("emotes", true)
+        turnToast = prefs.getBoolean("turnToast", false)
+        for (i in 0..9) Palette.custom[i] = prefs.getString("name_$i", null)
         powerAll = prefs.getBoolean("powerAll", false)
         seats = prefs.getInt("seats", 4).coerceIn(4, 10)
     }
@@ -104,7 +107,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .putString("types", types.joinToString(",") { it.name })
             .putInt("speed", speedIdx).putBoolean("safe", safeStars).putBoolean("three", threeSixes)
             .putBoolean("auto", autoMove).putBoolean("sound", soundOn).putBoolean("music", musicOn).putBoolean("shake", shakeOn)
-            .putBoolean("instant", instantRoll).putBoolean("lowfx", lowFx).putBoolean("emotes", emotesOn)
+            .putBoolean("instant", instantRoll).putBoolean("lowfx", lowFx).putBoolean("emotes", emotesOn).putBoolean("turnToast", turnToast)
             .apply()
     }
 
@@ -228,7 +231,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         left.addView(sectionTitle("PLAY"), lp(18))
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val classic = modeCard("🎲  CLASSIC", "Traditional rules", 0xFFE65100.toInt()) { newGame(false) }
-        val power = modeCard("⚡  POWER", (0..6).joinToString(" ") { Pw.ICON[it] }, 0xFF8E24AA.toInt()) { newGame(true) }
+        val power = modeCard("⚡  POWER", Pw.ICON.indices.joinToString(" ") { Pw.ICON[it] }, 0xFF8E24AA.toInt()) { newGame(true) }
         modes.addView(classic, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
         modes.addView(power, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         left.addView(modes, lp(8))
@@ -268,7 +271,11 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             }
             avatarViews[p] = av
             row.addView(av, LinearLayout.LayoutParams(dp(50), dp(50)))
-            row.addView(label(PNAMES[p], 18f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, 0, 0); typeface = Typeface.DEFAULT_BOLD },
+            row.addView(label(PNAMES[p] + "  ✎", 18f).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(10), 0, dp(10)); typeface = Typeface.DEFAULT_BOLD
+                isFocusable = true; isClickable = true
+                setOnClickListener { sound.play("click"); editName(p) }
+            },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             fun colorFor(t: PType) = if (t == PType.OFF) 0xFF4A4790.toInt() else PDARK[p]
             val b = button(typeLabel(types[p]), colorFor(types[p]), 15f) { v ->
@@ -315,7 +322,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "🔊  Sound effects: ${onOff(soundOn)}",
             "🎵  Background music: ${onOff(musicOn)}",
             "🎨  Board colours: ${(0..3).joinToString(" · ") { PNAMES[it] }}",
-            "😀  Emoji reactions: ${onOff(emotesOn)}"
+            "😀  Emoji reactions: ${onOff(emotesOn)}",
+            "🔔  Turn banner (whose turn it is): ${onOff(turnToast)}"
         )
         dialog = AlertDialog.Builder(this, dialogTheme)
             .setTitle("Settings")
@@ -332,6 +340,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
                     8 -> { musicOn = !musicOn; music.enabled = musicOn; if (musicOn) music.start() }
                     9 -> { sound.play("click"); showColors(); return@setItems }
                     10 -> emotesOn = !emotesOn
+                    11 -> turnToast = !turnToast
                 }
                 sound.play("click")
                 saveSettings()
@@ -355,6 +364,9 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             onChange = { prefs.edit().putString("colors_rgb", Palette.encode()).apply() },
             onSwap = { a, b ->
                 val t = types[a]; types[a] = types[b]; types[b] = t
+                val nm = Palette.custom[a]; Palette.custom[a] = Palette.custom[b]; Palette.custom[b] = nm
+                prefs.edit().putString("name_$a", Palette.custom[a]).putString("name_$b", Palette.custom[b]).apply()
+                Palette.apply(PCOLORS.copyOf())
                 Avatars.swap(this, a, b); saveSettings(); sound.play("click")
             })
         col.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -372,6 +384,30 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     }
 
     // ---------- avatars ----------
+    private fun editName(p: Int) {
+        val input = android.widget.EditText(this).apply {
+            setText(Palette.custom[p] ?: "")
+            hint = "Player name"
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(14))
+            setSelection(text.length)
+        }
+        val wrap = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        fun save(name: String?) {
+            Palette.custom[p] = name?.trim()?.takeIf { it.isNotEmpty() }
+            prefs.edit().putString("name_$p", Palette.custom[p]).apply()
+            Palette.apply(PCOLORS.copyOf())
+            showMenu()
+        }
+        dialog = AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Name for this player")
+            .setView(wrap)
+            .setPositiveButton("Save") { _, _ -> save(input.text.toString()) }
+            .setNeutralButton("Use colour name") { _, _ -> save(null) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     /** Shows saved photos for quick picking; falls through to the photo picker when there are none. */
     private fun pickAvatar(p: Int) {
         val lib = Avatars.library(this)
@@ -561,7 +597,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
 
     private fun startGame(g: Game) {
         board?.dispose()
-        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx, emotesOn)
+        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx, emotesOn, turnToast)
         board = b
         setContentView(b)
         immersive()
@@ -657,7 +693,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "• Death Match: no safe squares, and a cut token is gone for good.",
             "",
             "⚡ Power mode — land on a tile to trigger it:",
-            (0..6).joinToString("\n") { "${Pw.ICON[it]}  ${Pw.NAME[it]}: ${Pw.INFO[it]}" },
+            Pw.ICON.indices.joinToString("\n") { "${Pw.ICON[it]}  ${Pw.NAME[it]}: ${Pw.INFO[it]}" },
             "Tap the 🎲 badge on your box (TV: ▲) to use a saved Magic Dice.",
             "",
             "Controls",

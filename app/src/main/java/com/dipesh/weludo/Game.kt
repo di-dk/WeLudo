@@ -61,19 +61,21 @@ object Pw {
     const val TNT = 4
     const val MINE = 5
     const val ICE = 6
-    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊")
-    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice")
+    const val LAUNCHER = 7
+    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯")
+    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher")
     val INFO = arrayOf(
         "jumps 6 squares further",
         "can't be cut for 3 turns",
         "pick your next dice number",
         "sets the next 6 squares on fire for 3 rounds; enemies there burn",
-        "blasts enemies 2 squares around",
-        "sends your token back home",
-        "freezes your token for a turn"
+        "throws dynamite 2 squares each way; enemies there are blasted, you are safe",
+        "blows up under your token and sends it back home",
+        "freezes your token so it misses a turn",
+        "fire a rocket at any enemy token you choose; the recoil pushes your token back 2 squares"
     )
     /** spawn weights (equal for everyone; only the board position is random) */
-    val WEIGHT = intArrayOf(3, 2, 2, 2, 1, 3, 2)
+    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1)
 }
 
 class MoveResult {
@@ -90,6 +92,7 @@ class MoveResult {
     var burned = false                     // walked into someone's fire trail
     var burnOwner = -1
     val ignited = ArrayList<Int>()         // track squares set ablaze by this move
+    var launcher = false                   // picked up a rocket launcher: a target must be chosen
 }
 
 object Mode {
@@ -237,6 +240,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                     for (v in enemiesOn(p, tk)) { res.blasted += v; sendHome(v[0], v[1]) }
                 }
             }
+            Pw.LAUNCHER -> res.launcher = true
             Pw.MINE -> {
                 if (shield[p][t] > 0) { shield[p][t] = 0; res.shieldBlocked = true }
                 else { res.selfHit = true; res.selfFrom = pos[p][t]; sendHome(p, t); deaths[p]++ }
@@ -246,6 +250,23 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 else { frozen[p][t] = 2; res.frozen = true }
             }
         }
+    }
+
+    /** Enemy tokens a rocket launcher can hit: anything out of its yard and not yet finished; only a Shield protects. */
+    fun launchTargets(p: Int): List<IntArray> {
+        val l = ArrayList<IntArray>()
+        for (q in 0 until n) {
+            if (q == p || !active(q)) continue
+            for (u in 0..3) { val r = pos[q][u]; if (r in 0 until finish && shield[q][u] == 0) l += intArrayOf(q, u, r) }
+        }
+        return l
+    }
+
+    /** Fire the launcher: the target goes home and the shooter recoils 2 squares. Returns the shooter's new position. */
+    fun launch(p: Int, t: Int, q: Int, u: Int): Int {
+        sendHome(q, u); kills[p]++; deaths[q]++
+        if (pos[p][t] >= 0) pos[p][t] = maxOf(0, pos[p][t] - 2)
+        return pos[p][t]
     }
 
     /** Nearest unshielded enemy 1..6 squares ahead of track square ti. */
@@ -405,6 +426,7 @@ object Bot {
                     Pw.MAGIC -> s += 20.0
                     Pw.FIRE -> s += if (g.fireTarget(p, ti) != null) 50.0 else 5.0
                     Pw.TNT -> s += 25.0
+                    Pw.LAUNCHER -> s += if (g.launchTargets(p).isNotEmpty()) 45.0 else 3.0
                     Pw.MINE -> s -= if (shielded) 5.0 else 40.0 + to * 0.8
                     Pw.ICE -> s -= if (shielded) 2.0 else 15.0
                 }
@@ -419,6 +441,9 @@ object Bot {
         s += to * 0.12
         return s
     }
+
+    /** The bot aims at the enemy token that has travelled furthest. */
+    fun launchPick(targets: List<IntArray>): IntArray = targets.maxByOrNull { it[2] } ?: targets[0]
 
     fun danger(g: Game, p: Int, ti: Int): Int {
         if (g.isSafe(ti)) return 0
