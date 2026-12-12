@@ -71,6 +71,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Art.init(this)
+        Crash.install(File(filesDir, "crash.txt"), try { Updater.currentBuild(this) } catch (e: Exception) { 0 })
         prefs = getSharedPreferences("weludo", Context.MODE_PRIVATE)
         loadSettings()
         sound = Sound(this)
@@ -81,6 +82,26 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         sound.enabled = soundOn
         sensors = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         showMenu()
+        showProblemReport()
+    }
+
+    /** If something went wrong last time, show the saved report once so it can be copied and sent. */
+    private fun showProblemReport() {
+        val f = Crash.file ?: return
+        if (!f.exists()) return
+        val txt = try { f.readText() } catch (e: Exception) { "" }
+        f.delete()
+        if (txt.isBlank()) return
+        AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Problem report")
+            .setMessage("The game hit an error last time. Tap Copy and send the text so it can be fixed.\n\n" + txt.take(1800))
+            .setPositiveButton("Copy") { _, _ ->
+                (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("WeLudo error", txt.take(6000)))
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     // ---------- settings ----------

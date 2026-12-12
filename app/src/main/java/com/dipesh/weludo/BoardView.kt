@@ -908,9 +908,23 @@ class BoardView(
         if (delay <= 0L) fxNow() else handler.postDelayed({ if (!paused) fxNow() }, delay)
     }
 
+    private var lastRes: MoveResult? = null
+    /** Runs a move's effects; if any effect fails the move still counts and the game carries on. */
     private fun finishMove(p: Int, t: Int, steps: Int, acc: Acc) {
+        lastRes = null
+        try { finishMoveFx(p, t, steps, acc) }
+        catch (e: Exception) {
+            Crash.save("move", e)
+            val r = lastRes
+            try { if (r != null) conclude(p, t, r, acc, 600) else { phase = Phase.BUSY; after(300) { endTurn(false) } } }
+            catch (e2: Exception) { Crash.save("conclude", e2); phase = Phase.BUSY; after(300) { endTurn(false) } }
+        }
+    }
+
+    private fun finishMoveFx(p: Int, t: Int, steps: Int, acc: Acc) {
         val landPt = posOf(p, game.target(p, t, steps), t)
         val res = game.apply(p, t, steps)
+        lastRes = res
         hop = null
         var wait = 220L
         puff(landPt, 4)
@@ -1155,11 +1169,13 @@ class BoardView(
                     bolts += Bolt(vp.x, vp.y, now() + spd(dl) + 80)
                     flyHome(v[0], v[1], vp, spd(dl + 330))
                     after(dl + 250) {
-                        if (i > 0) { sound.play("thunder", 1.1f, 0.8f); flash(Color.WHITE, 220, 120) }
-                        explosion(vp, 0.9f); shake(cs * 0.35f); flash(0xFFFFF59D.toInt(), 300, 120); debris(vp, 12)
-                        decals += Decal(vp.x, vp.y, now(), 4000, cs * 0.8f, 0xFF3E2723.toInt())
-                        burstLines(vp, 0xFFFFF59D.toInt(), cs * 2.6f)
-                        popups += Popup(vp.x, vp.y - cs, now(), "⚡ +1", 0xFFFFF176.toInt())
+                        try {
+                            if (i > 0) { sound.play("thunder", 1.1f, 0.8f); flash(Color.WHITE, 220, 120) }
+                            explosion(vp, 0.9f); shake(cs * 0.35f); flash(0xFFFFF59D.toInt(), 300, 120); debris(vp, 12)
+                            decals += Decal(vp.x, vp.y, now(), 4000, cs * 0.8f, 0xFF3E2723.toInt())
+                            burstLines(vp, 0xFFFFF59D.toInt(), cs * 2.6f)
+                            popups += Popup(vp.x, vp.y - cs, now(), "⚡ +1", 0xFFFFF176.toInt())
+                        } catch (e: Exception) { Crash.save("lightning", e) }
                     }
                     emote(v[0], pick("😵", "🤯", "😱"), 500 + dl)
                 }
@@ -1924,6 +1940,19 @@ class BoardView(
 
     // ---------- drawing ----------
     override fun onDraw(c: Canvas) {
+        val sc = c.saveCount
+        try { drawAll(c) }
+        catch (e: Exception) {   // a broken effect must never take the game down: drop the effects and keep drawing
+            Crash.save("draw", e)
+            c.restoreToCount(sc)
+            fill.shader = null; fill.alpha = 255
+            flies.clear(); parts.clear(); rings.clear(); popups.clear(); flashes.clear(); rays.clear(); projs.clear(); icons.clear(); slashes.clear()
+            auras.clear(); decals.clear(); lineBursts.clear(); twisters.clear(); bolts.clear(); blasts.clear(); missiles.clear()
+            if (!paused) postInvalidateOnAnimation()
+        }
+    }
+
+    private fun drawAll(c: Canvas) {
         val n = now()
         val dt = if (lastFrame == 0L) 0f else min(0.05f, (n - lastFrame) / 1000f)
         val realMs = if (lastFrame == 0L) 0L else min(250L, n - lastFrame)
@@ -1972,18 +2001,18 @@ class BoardView(
         drawTokens(c, n, pulse)
         drawParticles(c, dt)
         drawRings(c, n)
-        drawPopups(c, n)
         drawFx(c, n)
         drawSlashes(c, n)
+        drawPopups(c, n)      // score and status text sits above every effect
         if (instantRoll) drawCenterResult(c, n)
         c.restore()
         drawFlashes(c, n)
 
         for (p in 0 until np) drawBox(c, p, n, pulse)
         drawFlyingDice(c, n)
-        drawEmotes(c, n)
         drawPause(c)
         drawTimer(c, n)
+        drawEmotes(c, n)      // reaction bubbles above the pause button and clock
         drawTurnToast(c, n)
         drawMessage(c, n)
         if (picking) drawPicker(c, pulse)

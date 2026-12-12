@@ -33,7 +33,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // CI signs with a stable key (from GitHub secrets) so in-game updates install over the old version.
             signingConfig = signingConfigs.findByName("stable") ?: signingConfigs.getByName("debug")
         }
