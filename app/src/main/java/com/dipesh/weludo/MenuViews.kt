@@ -149,9 +149,29 @@ class MenuHeaderView(ctx: Context) : View(ctx) {
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     private val axis = floatArrayOf(0.5f, 0.8f, 0.3f).let { val l = kotlin.math.sqrt(it[0] * it[0] + it[1] * it[1] + it[2] * it[2]); floatArrayOf(it[0] / l, it[1] / l, it[2] / l) }
 
+    private val bp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val br = RectF()
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val t = SystemClock.uptimeMillis() / 1000.0
+        val logo = Art.piece(Art.P_LOGO)
+        if (logo != null) {   // the logo, with pawns and dice either side and the tagline under it
+            val lw = min(w * 0.6f, h * 0.6f * logo.width / logo.height); val lh = lw * logo.height / logo.width
+            val ly = h * 0.42f + sin(t * 1.6).toFloat() * h * 0.012f
+            br.set(w / 2 - lw / 2, ly - lh / 2, w / 2 + lw / 2, ly + lh / 2); c.drawBitmap(logo, null, br, bp)
+            val side = (w - lw) / 2
+            val sz = min(side * 0.82f, h * 0.44f) / 2
+            Art.piece(Art.P_PAWNS)?.let { val y = h * 0.46f + sin(t * 2.0).toFloat() * h * 0.02f; br.set(side / 2 - sz, y - sz, side / 2 + sz, y + sz); c.drawBitmap(it, null, br, bp) }
+            Art.piece(Art.P_DICE)?.let {
+                val x = w - side / 2; val y = h * 0.46f + sin(t * 2.0 + 1.6).toFloat() * h * 0.02f
+                c.save(); c.rotate(sin(t * 1.3).toFloat() * 6f, x, y); br.set(x - sz, y - sz, x + sz, y + sz); c.drawBitmap(it, null, br, bp); c.restore()
+            }
+            text.shader = null; text.textSize = min(h * 0.085f, w * 0.038f); text.color = 0xCCFFFFFF.toInt()
+            c.drawText("Fair dice  ·  Power-ups  ·  2 to 10 players", w / 2, h * 0.88f, text)
+            postInvalidateOnAnimation()
+            return
+        }
         val ts = min(h * 0.40f, w * 0.15f)
         text.textSize = ts; stroke.textSize = ts; stroke.strokeWidth = ts * 0.12f
         val word = "WeLudo"

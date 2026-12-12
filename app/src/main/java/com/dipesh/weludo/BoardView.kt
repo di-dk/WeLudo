@@ -280,13 +280,32 @@ class BoardView(
     private fun drawPowerObj(c: Canvas, ty: Int, x: Float, y: Float, s: Float, n: Long, seed: Int) {
         fill.shader = null
         val t = n / 1000.0 + seed * 0.7
-        val spin = if (ty == Pw.SHIELD || ty == Pw.WARP || ty == Pw.BLIZZARD || ty == Pw.SWAP) cos(t * 2.0).toFloat() else 1f
-        val sx = if (abs(spin) < 0.12f) (if (spin < 0f) -0.12f else 0.12f) else spin
-        val tilt = when (ty) {
-            Pw.ROCKET, Pw.TNT, Pw.MINE, Pw.LIGHTNING, Pw.BONUS, Pw.LAUNCHER, Pw.MAGIC, Pw.ICE -> sin(t * 2.5).toFloat() * 7f
-            else -> 0f
+        // each object moves the way the thing it shows would: rot in degrees, kx/ky stretch, dx/dy offset, foot = pivot at its base
+        var rot = 0f; var kx = 1f; var ky = 1f; var dx = 0f; var dy = 0f; var foot = false
+        fun sn(v: Double) = sin(v).toFloat()
+        val ph = ((t % 1.6) / 1.6).toFloat()   // a 0..1 cycle for timed actions
+        when (ty) {
+            Pw.ROCKET -> { val th = max(0f, sn(t * 2.4)); dy = -th * th * s * 0.16f; dx = sn(t * 37.0) * s * 0.012f * (0.4f + th); rot = sn(t * 2.4) * 4f }   // engine rumble and thrust
+            Pw.SHIELD -> { val k = 1f + 0.06f * sn(t * 2.2); kx = k; ky = k; rot = sn(t * 1.1) * 4f }                                      // steady pulse
+            Pw.MAGIC -> { dy = -abs(sn(t * 2.6)) * s * 0.14f; val u = ((t * 0.5) % 1.0).toFloat(); rot = u * u * (3f - 2f * u) * 360f }      // a dice that hops and rolls over
+            Pw.FIRE -> { foot = true; ky = 1f + 0.10f * sn(t * 9.0) + 0.05f * sn(t * 17.0); kx = 1f - 0.06f * sn(t * 9.0); rot = sn(t * 5.0) * 3f }   // flickering flame
+            Pw.TNT -> { foot = true; val sw = ph * ph; val k = 1f + 0.12f * sw; kx = k; ky = k; dx = sn(t * 45.0) * s * 0.02f * sw }       // swells and trembles, then snaps back
+            Pw.MINE -> { foot = true; val bp = max(0f, sn(t * 5.0)); ky = 1f - 0.05f * bp; kx = 1f + 0.04f * bp }                          // ticking
+            Pw.ICE -> { dx = sn(t * 40.0) * s * 0.008f; rot = sn(t * 1.4) * 5f; val k = 1f + 0.03f * sn(t * 3.0); kx = k; ky = k }         // shivering
+            Pw.LAUNCHER -> { val k = if (ph < 0.12f) ph / 0.12f else max(0f, 1f - (ph - 0.12f) / 0.5f); dx = -k * s * 0.14f; rot = -k * 9f }   // recoil
+            Pw.WARP -> { rot = ((t * 140.0) % 360.0).toFloat(); val k = 1f + 0.07f * sn(t * 3.0); kx = k; ky = k }                         // swirling portal
+            Pw.LIGHTNING -> { val z = ((n / 70) % 9).toInt(); if (z == 0 || z == 2) { kx = 1.14f; ky = 1.14f; dx = s * 0.03f }; rot = sn(t * 2.5) * 5f }   // crackle
+            Pw.BLIZZARD -> { rot = ((t * 50.0) % 360.0).toFloat(); dx = sn(t * 1.3) * s * 0.06f; dy = sn(t * 2.1) * s * 0.03f }            // drifting, turning snowflake
+            Pw.HEART -> { val k = 1f + 0.10f * abs(sn(t * 4.0)); kx = k; ky = k }                                                          // heartbeat
+            Pw.BONUS -> { foot = true; val hop = abs(sn(t * 3.2)); dy = -hop * s * 0.16f; val q = (1f - hop) * (1f - hop); ky = 1f - 0.10f * q; kx = 1f + 0.08f * q }   // bouncing
+            Pw.SWAP -> { val cyc = (t * 0.6) % 1.0; val u = min(1.0, cyc / 0.45); val e = u * u * (3.0 - 2.0 * u); rot = ((((t * 0.6).toLong() % 2) + e) * 180.0).toFloat() }   // half turns
+            Pw.FLOOD -> { dx = sn(t * 2.0) * s * 0.08f; dy = cos(t * 2.0).toFloat() * s * 0.04f; rot = cos(t * 2.0).toFloat() * 7f }       // rolling wave
+            Pw.TRAMPOLINE -> { foot = true; val bn = sn(t * 6.0); ky = 1f - 0.12f * bn; kx = 1f + 0.08f * bn }                             // springing
+            Pw.PUSH -> { val k = if (ph < 0.1f) ph / 0.1f else max(0f, 1f - (ph - 0.1f) / 0.35f); dx = k * s * 0.18f; kx = 1f + 0.08f * k }   // punching
+            Pw.TORNADO -> { foot = true; rot = sn(t * 3.0) * 8f; kx = 1f + 0.12f * sn(t * 14.0); dx = sn(t * 1.5) * s * 0.05f }            // whirling funnel
+            Pw.BANANA -> { foot = true; rot = sn(t * 3.4) * 16f; dx = sn(t * 3.4) * s * 0.06f }                                           // rocking
+            else -> dy = sn(t * 2.5) * s * 0.04f
         }
-        val beat = if (ty == Pw.HEART) 1f + 0.08f * abs(sin(t * 4.0)).toFloat() else 1f
         // light the object gives off
         when (ty) {
             Pw.FIRE -> spr(c, Art.fxSprite(1), x, y - s * 0.4f, s * 0.8f, (120 + 70 * sin(n / 150.0)).toInt(), true)
@@ -294,8 +313,10 @@ class BoardView(
             Pw.MAGIC, Pw.WARP, Pw.LIGHTNING -> spr(c, Art.fxSprite(0), x, y - s * 0.35f, s * 0.7f, (60 + 40 * sin(n / 200.0)).toInt(), true)
         }
         c.save()
-        c.rotate(tilt, x, y - s * 0.3f)
-        c.scale(sx * beat, beat, x, y - s * 0.35f)
+        val pivY = if (foot) y + s * 0.12f else y - s * 0.35f
+        c.translate(dx, dy)
+        c.rotate(rot, x, pivY)
+        c.scale(kx, ky, x, pivY)
         tmpR.set(x - s * 0.5f, y - s * 0.85f, x + s * 0.5f, y + s * 0.15f)
         c.drawBitmap(Art.powerSprite(ty, (s * 1.1f).toInt()), null, tmpR, bmpPaint)
         c.restore()
@@ -407,6 +428,19 @@ class BoardView(
     private val sprPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val addPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }   // glowing light
     private val tmpR = RectF()
+    private val pieceR = RectF()
+    private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    /** Draws one artwork piece centred on x,y; white pieces can be tinted to a colour (their shading is kept). False when the image is missing. */
+    private fun piece(c: Canvas, k: Int, x: Float, y: Float, half: Float, tint: Int = 0, rot: Float = 0f, alpha: Int = 255): Boolean {
+        val b = Art.piece(k) ?: return false
+        tintPaint.colorFilter = if (tint == 0) null else android.graphics.PorterDuffColorFilter(tint, PorterDuff.Mode.MULTIPLY)
+        tintPaint.alpha = alpha.coerceIn(0, 255)
+        pieceR.set(x - half, y - half, x + half, y + half)
+        if (rot != 0f) { c.save(); c.rotate(rot, x, y) }
+        c.drawBitmap(b, null, pieceR, tintPaint)
+        if (rot != 0f) c.restore()
+        return true
+    }
 
     /** Draw a soft effect sprite centred on (x, y); additive sprites brighten what is underneath, like real light. */
     private fun spr(c: Canvas, b: Bitmap, x: Float, y: Float, r: Float, alpha: Int, add: Boolean) {
@@ -1271,6 +1305,8 @@ class BoardView(
             message("${PNAMES[p]} finished ${ordinal(game.ranking.size)}!", PCOLORS[p])
             sound.play("win"); confetti(); fireworks(if (lowFx) 3 else 6); wait = 1500
             icons += IconFly("", boardCenter(), PointF(bx + bs / 2, by + bs / 2 - cs * 1.6f), now(), 1500, true, Art.TROPHY); flash(PCOLORS[p], 500, 90)
+            icons += IconFly("", boardCenter(), boardCenter(), now(), 1300, true, Art.CONFETTI)
+            if (game.ranking.size == 1) icons += IconFly("", boardCenter(), PointF(bx + bs / 2, by + bs / 2 - cs * 2.6f), now() + 500, 1500, true, Art.CROWN)
             emote(p, pick("🏆", "🥳", "👑")); emoteOthers(p) { pick("👏", "😮", "😤", "🙌") }
         }
         if (game.mode == Mode.DEATH) for (v in res.captured + res.blasted) if (game.done(v[0])) {
@@ -1373,6 +1409,20 @@ class BoardView(
             val el = n - bo.start
             if (el < 0) continue
             val f = el / 450f
+            val boltArt = Art.piece(Art.P_BOLT)
+            if (boltArt != null) {   // a storm cloud above the victim, the bolt from it, and a burst where it lands
+                val hgt = max(cs * 2.5f, min(cs * 4.4f, bo.y - cs * 0.8f))
+                val top = bo.y - hgt
+                if ((el / 45) % 3 != 2L) {
+                    pieceR.set(bo.x - 0.35f * hgt, top, bo.x + 0.65f * hgt, bo.y + hgt * 0.02f)
+                    tintPaint.colorFilter = null; tintPaint.alpha = (255 * (1f - f * f)).toInt().coerceIn(0, 255)
+                    c.drawBitmap(boltArt, null, pieceR, tintPaint)
+                }
+                piece(c, Art.P_CLOUD, bo.x + 0.29f * hgt, top, cs * 1.5f, 0, 0f, (255 * min(1f, el / 80f) * min(1f, (450 - el) / 150f)).toInt())
+                piece(c, Art.P_ZAP, bo.x, bo.y, cs * (0.8f + f * 0.9f), 0, 0f, (255 * (1f - f)).toInt())
+                spr(c, Art.fxSprite(0), bo.x, bo.y, cs * 2.4f * (1f - f * 0.5f), (255 * (1f - f)).toInt(), true)
+                continue
+            }
             if ((el / 45) % 3 == 2L) continue   // flicker
             val jr = java.util.Random(bo.start + el / 90)
             val y0 = by - cs
@@ -1684,6 +1734,7 @@ class BoardView(
             fill.color = lighten(PCOLORS[q], 0.12f); c.drawCircle(x, y + cs * 0.04f, yardRad * 0.8f, fill)
             for (t in 0..3) {
                 val sp = yardSlot(q, t)
+                if (piece(c, Art.P_SOCKET, sp.x, sp.y, cs * 0.5f, lighten(PCOLORS[q], 0.3f))) continue
                 fill.color = darken(PCOLORS[q], 0.1f); c.drawCircle(sp.x, sp.y + cs * 0.04f, cs * 0.44f, fill)
                 fill.color = lighten(PCOLORS[q], 0.35f); c.drawCircle(sp.x, sp.y, cs * 0.4f, fill)
             }
@@ -1696,6 +1747,7 @@ class BoardView(
                 val own = (j == 0 && i >= 1) || (j == 1 && i == 1)
                 val col = if (own) PCOLORS[q] else lighten(PCOLORS[q], 0.84f)
                 val h = cs * 0.47f
+                if (piece(c, Art.P_CELL, pt.x, pt.y, cs * 0.49f, col, deg)) continue
                 c.save(); c.rotate(deg, pt.x, pt.y)
                 fill.color = darken(col, 0.2f); c.drawRoundRect(pt.x - h, pt.y - h, pt.x + h, pt.y + h, cs * 0.12f, cs * 0.12f, fill)
                 fill.color = col; c.drawRoundRect(pt.x - h * 0.9f, pt.y - h * 0.9f, pt.x + h * 0.9f, pt.y + h * 0.9f, cs * 0.1f, cs * 0.1f, fill)
@@ -1703,6 +1755,7 @@ class BoardView(
             }
             // arrow on the entry square, pointing into the home column
             val e = armPt(q, 0, 0)
+            if (piece(c, Art.P_ARROW, e.x, e.y, cs * 0.36f, PCOLORS[q], deg + 180f)) continue
             c.save(); c.rotate(deg, e.x, e.y)
             val arrow = Path().apply { moveTo(e.x - cs * 0.3f, e.y); lineTo(e.x + cs * 0.16f, e.y - cs * 0.26f); lineTo(e.x + cs * 0.16f, e.y + cs * 0.26f); close() }
             fill.color = PCOLORS[q]; c.drawPath(arrow, fill)
@@ -1710,10 +1763,10 @@ class BoardView(
         }
         if (game.safeStars) for (q in 0 until np) {
             val sp = armPt(q, 1, 1)
-            drawStar(c, sp.x, sp.y, cs * 0.3f, Color.WHITE, darken(PCOLORS[q], 0.2f))
+            if (!piece(c, Art.P_STAR, sp.x, sp.y, cs * 0.36f)) drawStar(c, sp.x, sp.y, cs * 0.3f, Color.WHITE, darken(PCOLORS[q], 0.2f))
             val st = trackPt(13 * q + 8)
             val oc = PCOLORS[(q + 1) % np]
-            drawStar(c, st.x, st.y, cs * 0.3f, oc, darken(oc, 0.3f))
+            if (!piece(c, Art.P_STAR, st.x, st.y, cs * 0.36f, oc)) drawStar(c, st.x, st.y, cs * 0.3f, oc, darken(oc, 0.3f))
         }
         // centre polygon: one triangle per player
         for (q in 0 until np) {
@@ -1723,6 +1776,7 @@ class BoardView(
             fill.color = lighten(PCOLORS[q], 0.12f); c.drawPath(tri, fill)
             stroke.color = 0x99FFFFFF.toInt(); stroke.strokeWidth = cs * 0.05f; c.drawPath(tri, stroke)
         }
+        piece(c, Art.P_MEDAL, pcx, pcy, cs * 0.75f, 0xFFFFD54F.toInt())
         cache = bmp
     }
 
@@ -1740,10 +1794,20 @@ class BoardView(
 
         // frame
         fill.color = Color.WHITE
-        fill.shader = android.graphics.SweepGradient(7.5f * s, 7.5f * s,
-            intArrayOf(PCOLORS[1], PCOLORS[2], PCOLORS[3], PCOLORS[0], PCOLORS[1]), floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f))
-        c.drawRoundRect(rc(-0.24f, -0.24f, 15.24f, 15.24f), s * 0.6f, s * 0.6f, fill)
-        fill.shader = null
+        val wood = Art.piece(Art.P_WOOD)
+        if (wood != null) {   // a polished wooden rim
+            fill.shader = android.graphics.BitmapShader(wood, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
+                setLocalMatrix(android.graphics.Matrix().apply { setScale(s * 5f / wood.width, s * 5f / wood.height) })
+            }
+            c.drawRoundRect(rc(-0.42f, -0.42f, 15.42f, 15.42f), s * 0.7f, s * 0.7f, fill)
+            fill.shader = null
+            fill.color = 0x40000000; c.drawRoundRect(rc(-0.16f, -0.16f, 15.16f, 15.16f), s * 0.5f, s * 0.5f, fill)
+        } else {
+            fill.shader = android.graphics.SweepGradient(7.5f * s, 7.5f * s,
+                intArrayOf(PCOLORS[1], PCOLORS[2], PCOLORS[3], PCOLORS[0], PCOLORS[1]), floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f))
+            c.drawRoundRect(rc(-0.24f, -0.24f, 15.24f, 15.24f), s * 0.6f, s * 0.6f, fill)
+            fill.shader = null
+        }
         fill.color = Color.WHITE
         c.drawRoundRect(rc(-0.1f, -0.1f, 15.1f, 15.1f), s * 0.45f, s * 0.45f, fill)
         fill.color = 0xFFF3F0FF.toInt()
@@ -1751,6 +1815,7 @@ class BoardView(
 
         // track cells (3D tiles)
         fun tile(cx: Int, cy: Int, color: Int) {
+            if (piece(c, Art.P_CELL, (cx + 0.5f) * s, (cy + 0.5f) * s, s * 0.49f, color)) return
             val r = rc(cx + 0.04f, cy + 0.04f, cx + 0.96f, cy + 0.96f)
             fill.color = darken(color, 0.12f)
             c.drawRoundRect(r.left, r.top + s * 0.06f, r.right, r.bottom + s * 0.02f, s * 0.12f, s * 0.12f, fill)
@@ -1798,9 +1863,11 @@ class BoardView(
             c.drawRoundRect(inner, s * 0.7f, s * 0.7f, fill)
             fill.color = lighten(PCOLORS[pl], 0.1f)
             c.drawRoundRect(inner.left + s * 0.08f, inner.top + s * 0.12f, inner.right - s * 0.08f, inner.bottom - s * 0.04f, s * 0.65f, s * 0.65f, fill)
+            piece(c, Art.P_FRAME, (o[0] + 3f) * s, (o[1] + 3f) * s, s * 1.98f, lighten(PCOLORS[pl], 0.25f))
             for (t in 0..3) {
                 val x = (o[0] + 2.2f + (t % 2) * 1.6f) * s
                 val y = (o[1] + 2.2f + (t / 2) * 1.6f) * s
+                if (piece(c, Art.P_SOCKET, x, y, s * 0.56f, lighten(PCOLORS[pl], 0.3f))) continue
                 fill.color = darken(PCOLORS[pl], 0.1f)
                 c.drawCircle(x, y + s * 0.04f, s * 0.5f, fill)
                 fill.color = lighten(PCOLORS[pl], 0.3f)
@@ -1811,15 +1878,16 @@ class BoardView(
         if (game.safeStars) {
             for (pl in 0..3) {
                 val sc = Board.TRACK[Board.START[pl]]
-                drawStar(c, (sc[0] + 0.5f) * s, (sc[1] + 0.47f) * s, s * 0.3f, Color.WHITE, darken(PCOLORS[pl], 0.2f))
+                if (!piece(c, Art.P_STAR, (sc[0] + 0.5f) * s, (sc[1] + 0.5f) * s, s * 0.36f)) drawStar(c, (sc[0] + 0.5f) * s, (sc[1] + 0.47f) * s, s * 0.3f, Color.WHITE, darken(PCOLORS[pl], 0.2f))
                 val st = Board.TRACK[Board.STARS[pl]]
-                drawStar(c, (st[0] + 0.5f) * s, (st[1] + 0.47f) * s, s * 0.3f, PCOLORS[(pl + 1) % 4], darken(PCOLORS[(pl + 1) % 4], 0.3f))
+                if (!piece(c, Art.P_STAR, (st[0] + 0.5f) * s, (st[1] + 0.5f) * s, s * 0.36f, PCOLORS[(pl + 1) % 4])) drawStar(c, (st[0] + 0.5f) * s, (st[1] + 0.47f) * s, s * 0.3f, PCOLORS[(pl + 1) % 4], darken(PCOLORS[(pl + 1) % 4], 0.3f))
             }
         }
         for (pl in 0..3) {
             val e = Board.cell(pl, 50)
             val cx = (e[0] + 0.5f) * s; val cy = (e[1] + 0.47f) * s
             val ang = when (pl) { 0 -> 0f; 1 -> 90f; 2 -> 180f; else -> 270f }
+            if (piece(c, Art.P_ARROW, cx, cy, s * 0.36f, PCOLORS[pl], if (ang == 0f) 360f else ang)) continue
             c.save(); c.rotate(ang, cx, cy)
             val path = Path().apply { moveTo(cx + s * 0.3f, cy); lineTo(cx - s * 0.16f, cy - s * 0.26f); lineTo(cx - s * 0.16f, cy + s * 0.26f); close() }
             fill.color = PCOLORS[pl]; c.drawPath(path, fill)
@@ -1837,6 +1905,7 @@ class BoardView(
             stroke.color = 0x88FFFFFF.toInt(); stroke.strokeWidth = s * 0.05f
             c.drawPath(path, stroke)
         }
+        piece(c, Art.P_MEDAL, C.x, C.y, s * 0.8f, 0xFFFFD54F.toInt())
         cache = bmp
     }
 
@@ -2073,7 +2142,7 @@ class BoardView(
             c.drawOval(pt.x - cs * (0.3f + 0.3f * gp), pt.y + cs * 0.14f - cs * (0.15f + 0.15f * gp), pt.x + cs * (0.3f + 0.3f * gp), pt.y + cs * 0.14f + cs * (0.15f + 0.15f * gp), stroke)
             fill.color = 0x44000000
             c.drawOval(pt.x - cs * 0.26f, pt.y + cs * 0.06f, pt.x + cs * 0.26f, pt.y + cs * 0.24f, fill)
-            drawPowerObj(c, ty, pt.x, pt.y - cs * 0.02f - bob, cs * 0.95f, n, ti)
+            drawPowerObj(c, ty, pt.x, pt.y - cs * 0.02f, cs * 0.95f, n, ti)
         }
     }
 

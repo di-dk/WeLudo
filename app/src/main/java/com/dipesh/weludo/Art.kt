@@ -377,6 +377,16 @@ object Art {
     )
     const val TROPHY = 100
     const val IMPACT = 101
+    const val CROWN = 102
+    const val CONFETTI = 103
+    // board, lightning and menu pieces
+    const val P_BOLT = 0; const val P_CLOUD = 1; const val P_ZAP = 2; const val P_LOGO = 3; const val P_PAWNS = 4; const val P_DICE = 5
+    const val P_CELL = 6; const val P_STAR = 7; const val P_FRAME = 8; const val P_SOCKET = 9; const val P_ARROW = 10; const val P_MEDAL = 11; const val P_WOOD = 12
+    private val pieceRes = intArrayOf(
+        R.drawable.art_bolt, R.drawable.art_cloud, R.drawable.art_zap, R.drawable.art_logo, R.drawable.art_pawns, R.drawable.art_dicepair,
+        R.drawable.art_cell, R.drawable.art_star, R.drawable.art_frame, R.drawable.art_socket, R.drawable.art_arrow, R.drawable.art_medal, R.drawable.art_wood
+    )
+    fun piece(k: Int): Bitmap? = asset(pieceRes[k])
     fun explosionArt(): Bitmap? = asset(R.drawable.art_explosion)
 
     private val pawnTint = arrayOfNulls<Bitmap>(10)
@@ -405,6 +415,8 @@ object Art {
     fun powerSprite(type: Int, sizePx: Int): Bitmap {
         if (type == TROPHY) asset(R.drawable.art_trophy)?.let { return it }
         if (type == IMPACT) asset(R.drawable.art_impact)?.let { return it }
+        if (type == CROWN) asset(R.drawable.art_crown)?.let { return it }
+        if (type == CONFETTI) asset(R.drawable.art_confetti)?.let { return it }
         if (type in powerRes.indices) asset(powerRes[type])?.let { return it }
         if (type == Pw.SHIELD) return shieldObj()   // lit 3D reliefs, one size each
         if (type == Pw.ICE) return crystal()
