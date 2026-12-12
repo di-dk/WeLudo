@@ -135,7 +135,9 @@ class BoardView(
     private val emotes: Boolean = true,
     private val turnToast: Boolean = false,
     /** How often power-ups appear: 0 very rare .. 4 very often. */
-    private val pwFreq: Int = 2
+    private val pwFreq: Int = 2,
+    /** Performance mode: draw 30 frames a second instead of every screen refresh. */
+    private val perf: Boolean = false
 ) : View(ctx) {
 
     enum class Phase { ROLL, ROLLING, CHOOSE, MOVING, BUSY, TARGET, FLOOD, OVER }
@@ -1979,7 +1981,7 @@ class BoardView(
             fill.shader = null; fill.alpha = 255
             flies.clear(); parts.clear(); rings.clear(); popups.clear(); flashes.clear(); rays.clear(); projs.clear(); icons.clear(); slashes.clear()
             auras.clear(); decals.clear(); lineBursts.clear(); twisters.clear(); bolts.clear(); blasts.clear(); missiles.clear(); bridges.clear()
-            if (!paused) postInvalidateOnAnimation()
+            if (!paused) { if (perf) postInvalidateDelayed(28) else postInvalidateOnAnimation() }
         }
     }
 

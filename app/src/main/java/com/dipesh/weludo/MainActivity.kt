@@ -54,6 +54,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var shakeOn = true
     private var instantRoll = false
     private var lowFx = false
+    private var gfx = 0   // graphics: 0 high, 1 low effects, 2 performance (low effects, 30 frames a second, reduced resolution)
     private var emotesOn = true
     private var turnToast = false
     private var powerAll = false
@@ -119,6 +120,9 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         shakeOn = prefs.getBoolean("shake", true)
         instantRoll = prefs.getBoolean("instant", false)
         lowFx = prefs.getBoolean("lowfx", false)
+        val isTv = (getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager)?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        gfx = prefs.getInt("gfx", if (isTv) 2 else if (lowFx) 1 else 0).coerceIn(0, 2)   // TV boxes start in performance mode
+        lowFx = gfx >= 1
         emotesOn = prefs.getBoolean("emotes", true)
         turnToast = prefs.getBoolean("turnToast", false)
         for (i in 0..9) Palette.custom[i] = prefs.getString("name_$i", null)
@@ -133,7 +137,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .putString("types", types.joinToString(",") { it.name })
             .putInt("speed", speedIdx).putBoolean("safe", safeStars).putBoolean("three", threeSixes)
             .putBoolean("auto", autoMove).putBoolean("sound", soundOn).putBoolean("music", musicOn).putBoolean("shake", shakeOn)
-            .putBoolean("instant", instantRoll).putBoolean("lowfx", lowFx).putBoolean("emotes", emotesOn).putBoolean("turnToast", turnToast)
+            .putBoolean("instant", instantRoll).putBoolean("lowfx", lowFx).putInt("gfx", gfx).putBoolean("emotes", emotesOn).putBoolean("turnToast", turnToast)
             .apply()
     }
 
@@ -185,6 +189,12 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             false
         }
         return tv
+    }
+
+    /** A clear white outline on whatever the TV remote has selected. */
+    private fun ring(v: View, focused: Boolean, radiusDp: Int = 14) {
+        if (android.os.Build.VERSION.SDK_INT >= 23)
+            v.foreground = if (focused) GradientDrawable().apply { cornerRadius = dp(radiusDp).toFloat(); setColor(0x26FFFFFF); setStroke(dp(3), Color.WHITE) } else null
     }
 
     private var animateMenu = true
@@ -245,7 +255,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         row.addView(label(text, 14f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
         row.addView(pill)
         row.setOnClickListener { on = !on; paint(); sound.play("click"); onChange(on) }
-        row.setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.03f else 1f).scaleY(if (f) 1.03f else 1f).setDuration(120).start() }
+        row.setOnFocusChangeListener { v, f -> ring(v, f, 18); v.animate().scaleX(if (f) 1.03f else 1f).scaleY(if (f) 1.03f else 1f).setDuration(120).start() }
         return row
     }
 
@@ -347,13 +357,14 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
                     Avatars.clear(this@MainActivity, p); invalidate()
                     Toast.makeText(this@MainActivity, "${PNAMES[p]} photo removed", Toast.LENGTH_SHORT).show(); true
                 }
-                setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.15f else 1f).scaleY(if (f) 1.15f else 1f).setDuration(120).start() }
+                setOnFocusChangeListener { v, f -> ring(v, f, 10); v.animate().scaleX(if (f) 1.15f else 1f).scaleY(if (f) 1.15f else 1f).setDuration(120).start() }
             }
             avatarViews[p] = av
             row.addView(av, LinearLayout.LayoutParams(dp(50), dp(50)))
             row.addView(label(PNAMES[p] + "  ✎", 18f).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(10), 0, dp(10)); typeface = Typeface.DEFAULT_BOLD
                 isFocusable = true; isClickable = true
+                setOnFocusChangeListener { v, f -> ring(v, f, 8) }
                 setOnClickListener { sound.play("click"); editName(p) }
             },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -399,7 +410,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "6️⃣  Three 6s lose the turn: ${onOff(threeSixes)}",
             "👆  Auto-move single option: ${onOff(autoMove)}",
             "📳  Shake phone to roll: ${onOff(shakeOn)}",
-            "✨  Effects quality: ${if (lowFx) "Low (faster)" else "High"}",
+            "✨  Graphics: ${arrayOf("High", "Low effects (faster)", "Performance (TV, fastest)")[gfx]}",
             "🔊  Sound effects: ${onOff(soundOn)}",
             "🎵  Background music: ${onOff(musicOn)}",
             "🎨  Board colours: ${(0..3).joinToString(" · ") { PNAMES[it] }}",
@@ -416,7 +427,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
                     3 -> threeSixes = !threeSixes
                     4 -> autoMove = !autoMove
                     5 -> shakeOn = !shakeOn
-                    6 -> { lowFx = !lowFx; saveSettings(); showMenu(); showSettings(); return@setItems }
+                    6 -> { gfx = (gfx + 1) % 3; lowFx = gfx >= 1; saveSettings(); showMenu(); showSettings(); return@setItems }
                     7 -> { soundOn = !soundOn; sound.enabled = soundOn }
                     8 -> { musicOn = !musicOn; music.enabled = musicOn; if (musicOn) music.start() }
                     9 -> { sound.play("click"); showColors(); return@setItems }
@@ -501,7 +512,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             t.addView(iv, LinearLayout.LayoutParams(dp(44), dp(44)))
             t.addView(label(Pw.NAME[i], 11f).apply { maxLines = 2; minLines = 2 }, lp(4))
             t.setOnClickListener { mask = mask xor (1 shl i); sound.play("click"); refresh() }
-            t.setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f).setDuration(120).start() }
+            t.setOnFocusChangeListener { v, f -> ring(v, f, 12); v.animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f).setDuration(120).start() }
             tiles += t
         }
         body.addView(count)
@@ -583,7 +594,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             iv.setImageBitmap(android.graphics.BitmapFactory.decodeFile(f.path))
             iv.setPadding(dp(6), dp(6), dp(6), dp(6))
             iv.isFocusable = true; iv.isClickable = true
-            iv.setOnFocusChangeListener { v, foc -> v.animate().scaleX(if (foc) 1.2f else 1f).scaleY(if (foc) 1.2f else 1f).setDuration(120).start() }
+            iv.setOnFocusChangeListener { v, foc -> ring(v, foc, 10); v.animate().scaleX(if (foc) 1.2f else 1f).scaleY(if (foc) 1.2f else 1f).setDuration(120).start() }
             iv.setOnClickListener { sound.play("click"); Avatars.use(this, p, f); avatarViews[p]?.invalidate(); dlg?.dismiss() }
             iv.setOnLongClickListener { f.delete(); dlg?.dismiss(); pickAvatar(p); true }
             row.addView(iv, LinearLayout.LayoutParams(0, dp(76), 1f))
@@ -759,9 +770,25 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private fun startGame(g: Game) {
         animateMenu = true   // the menu slides in again when the game is left
         board?.dispose()
-        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx, emotesOn, turnToast, pwFreq)
+        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx, emotesOn, turnToast, pwFreq, gfx == 2)
         board = b
-        setContentView(b)
+        if (gfx == 2) {
+            // performance mode: the game is drawn at two-thirds size into its own layer and stretched to fill the screen,
+            // so a weak graphics chip has less than half as many pixels to paint
+            val f = 0.667f
+            val dm = resources.displayMetrics
+            val holder = FrameLayout(this)
+            holder.setBackgroundColor(Color.BLACK)
+            holder.addView(b, FrameLayout.LayoutParams((dm.widthPixels * f).toInt(), (dm.heightPixels * f).toInt()))
+            b.pivotX = 0f; b.pivotY = 0f; b.scaleX = 1f / f; b.scaleY = 1f / f
+            b.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            holder.addOnLayoutChangeListener { _, l, t, r, bt, _, _, _, _ ->
+                val w = ((r - l) * f).toInt(); val h = ((bt - t) * f).toInt()
+                val p = b.layoutParams
+                if (w > 0 && h > 0 && (p.width != w || p.height != h)) holder.post { p.width = w; p.height = h; b.layoutParams = p }
+            }
+            setContentView(holder)
+        } else setContentView(b)
         immersive()
         b.requestFocus()
         b.post { b.start() }
