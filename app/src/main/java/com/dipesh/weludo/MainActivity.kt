@@ -425,22 +425,82 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
 
     // ---------- avatars ----------
     /** Tick which power-ups may appear on the board in the next game. */
-    private fun showPowers() {
+    private fun showPowers() = showPowerSetup(null)
+
+    /** Power-up picker: a grid of thumbnails to switch on or off, the frequency, and (before a game) a Start button. */
+    private fun showPowerSetup(mode: Int?) {
+        dialog?.dismiss()
         val cnt = Pw.NAME.size
-        val items = Array<CharSequence>(cnt) { "${Pw.ICON[it]}  ${Pw.NAME[it]} — ${Pw.INFO[it]}" }
-        val checked = BooleanArray(cnt) { (pwMask and (1 shl it)) != 0 }
-        fun store(m: Int) { pwMask = m; prefs.edit().putInt("pwMask", m).apply(); showMenu() }
-        dialog = AlertDialog.Builder(this, dialogTheme)
-            .setTitle("Power-ups in play")
-            .setMultiChoiceItems(items, checked) { _, i, on -> checked[i] = on }
-            .setPositiveButton("Save") { _, _ ->
-                var m = 0
-                for (i in 0 until cnt) if (checked[i]) m = m or (1 shl i)
-                store(m)
+        val all = (1 shl cnt) - 1
+        var mask = pwMask and all
+        var started = false
+        val dm = resources.displayMetrics
+        val cols = if (dm.widthPixels > dm.heightPixels) 7 else 4
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(14)) }
+        val count = label("", 13f, 0xB3FFFFFF.toInt())
+        val tiles = ArrayList<LinearLayout>()
+        fun refresh() {
+            for (i in 0 until cnt) {
+                val on = (mask and (1 shl i)) != 0
+                tiles[i].alpha = if (on) 1f else 0.35f
+                tiles[i].background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat(); setColor(if (on) 0x332E7D32 else 0x14FFFFFF); setStroke(dp(2), if (on) 0xFF66BB6A.toInt() else 0x30FFFFFF)
+                }
             }
-            .setNeutralButton("All on") { _, _ -> store(-1) }
-            .setNegativeButton("Cancel", null)
+            count.text = "${Integer.bitCount(mask)} of $cnt on  ·  tap a power-up to switch it on or off"
+            pwMask = if (mask == all) -1 else mask
+            prefs.edit().putInt("pwMask", pwMask).apply()
+        }
+        for (i in 0 until cnt) {
+            val t = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(4), dp(8), dp(4), dp(6)); isFocusable = true; isClickable = true
+            }
+            val iv = android.widget.ImageView(this); iv.setImageBitmap(Art.powerSprite(i, 128))
+            t.addView(iv, LinearLayout.LayoutParams(dp(44), dp(44)))
+            t.addView(label(Pw.NAME[i], 11f).apply { maxLines = 2; minLines = 2 }, lp(4))
+            t.setOnClickListener { mask = mask xor (1 shl i); sound.play("click"); refresh() }
+            t.setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f).setDuration(120).start() }
+            tiles += t
+        }
+        body.addView(count)
+        var i = 0
+        while (i < cnt) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (k in 0 until cols) {
+                val v: View = if (i + k < cnt) tiles[i + k] else View(this)
+                row.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (k > 0) leftMargin = dp(6) })
+            }
+            body.addView(row, lp(if (i == 0) 10 else 6))
+            i += cols
+        }
+        val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        quick.addView(button("All on", 0xFF4A4790.toInt(), 14f) { mask = all; refresh() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
+        quick.addView(button("All off", 0xFF4A4790.toInt(), 14f) { mask = 0; refresh() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        body.addView(quick, lp(12))
+        val freqNames = arrayOf("Very rare", "Rare", "Normal", "Often", "Very often")
+        body.addView(button("Frequency: ${freqNames[pwFreq]}", 0xFF4A4790.toInt(), 14f) { v ->
+            pwFreq = (pwFreq + 1) % 5
+            prefs.edit().putInt("pwFreq", pwFreq).apply()
+            v.text = "Frequency: ${freqNames[pwFreq]}"
+        }, lp(8))
+        val go = button(if (mode != null) "Start game" else "Done", 0xFF2E7D32.toInt(), 17f) {
+            if (mode == null) dialog?.dismiss()
+            else if (mask == 0) Toast.makeText(this, "Switch on at least one power-up", Toast.LENGTH_SHORT).show()
+            else {
+                started = true; dialog?.dismiss()
+                startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, true, mode, pwMask))
+            }
+        }
+        body.addView(go, lp(12))
+        refresh()
+        val scroll = ScrollView(this); scroll.addView(body)
+        dialog = AlertDialog.Builder(this, dialogTheme)
+            .setTitle(if (mode != null) "Power-ups for this game" else "Power-ups")
+            .setView(scroll)
+            .setOnDismissListener { if (!started) showMenu() }
             .show()
+        go.requestFocus()
     }
 
     private fun editName(p: Int) {
@@ -651,7 +711,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         if (types.take(seats).count { it != PType.OFF } < 2) {
             Toast.makeText(this, "Pick at least 2 players", Toast.LENGTH_SHORT).show(); return
         }
-        startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, power, mode, pwMask))
+        if (power) { showPowerSetup(mode); return }
+        startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, false, mode, pwMask))
     }
 
     private fun startGame(g: Game) {
