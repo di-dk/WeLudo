@@ -490,6 +490,7 @@ class BoardView(
         val p = launchP; val t = launchT
         val before = Array(np) { q -> Array(4) { u -> posOf(q, game.pos[q][u], u) } }
         val moved = game.flood(dir)
+        showChain(800)
         sound.play("splash"); flash(0xFF29B6F6.toInt(), 600, 110)
         val mid = boardCenter()
         for (i in 0..2) rings += Ring(mid.x, mid.y, now() + i * 160L, 900, 0xFF81D4FA.toInt(), bs * 0.6f)
@@ -557,6 +558,7 @@ class BoardView(
         val from = posOf(p, old, t)
         val target = posOf(v[0], v[2], v[1])
         val newPos = game.launch(p, t, v[0], v[1])
+        showChain(700)
         val flight = spd(560)
         missiles += Missile(from, target, now(), flight)
         flyHome(v[0], v[1], target, flight)
@@ -916,6 +918,29 @@ class BoardView(
         if (delay <= 0L) fxNow() else handler.postDelayed({ if (!paused) fxNow() }, delay)
     }
 
+    /** Shows what happened when tokens thrown about by a power landed on traps or pick-ups. */
+    private fun showChain(delay: Long) {
+        if (game.lastChain.isEmpty()) return
+        val list = ArrayList(game.lastChain); game.lastChain.clear()
+        list.forEachIndexed { i, sub ->
+            val q = sub.owner; val u = sub.token
+            val at = posOf(q, sub.at, u)
+            val dl = delay + i * 350L
+            for (v in sub.blasted + sub.captured + sub.selfStruck) flyHome(v[0], v[1], posOf(v[0], v[2], v[1]), spd(dl + 250))
+            if (sub.selfHit) flyHome(q, u, posOf(q, sub.selfFrom, u), spd(dl + 250))
+            after(dl) {
+                try {
+                    icons += IconFly("", at, PointF(at.x, at.y - cs * 1.4f), now(), 900, true, sub.tile)
+                    val blast = sub.tile == Pw.MINE || sub.tile == Pw.TNT
+                    sound.play(if (blast) "boom" else if (sub.tile == Pw.ICE || sub.tile == Pw.BLIZZARD) "freeze" else "power")
+                    if (blast) { explosion(at, 0.8f); shake(cs * 0.3f) }
+                    message("${Pw.ICON[sub.tile]} ${PNAMES[q]} landed on ${Pw.NAME[sub.tile]}!", PCOLORS[q])
+                    if (sub.bonus) popups += Popup(at.x, at.y - cs, now(), "🎁 bonus roll", 0xFFFFF176.toInt())
+                } catch (e: Exception) { Crash.save("chain", e) }
+            }
+        }
+    }
+
     private var lastRes: MoveResult? = null
     /** Runs a move's effects; if any effect fails the move still counts and the game carries on. */
     private fun finishMove(p: Int, t: Int, steps: Int, acc: Acc) {
@@ -933,6 +958,7 @@ class BoardView(
         val landPt = posOf(p, game.target(p, t, steps), t)
         val res = game.apply(p, t, steps)
         lastRes = res
+        showChain(900)
         hop = null
         var wait = 220L
         puff(landPt, 4)
@@ -1385,7 +1411,12 @@ class BoardView(
 
     private fun endTurn(extraIn: Boolean) {
         if (timeUp && !game.over) { finishByTime(); return }
-        val extra = extraIn && !game.done(game.current)
+        var want = extraIn
+        if (!want && !game.over && game.bonusNext[game.current] > 0 && !game.done(game.current)) {   // a bonus roll earned off-turn
+            game.bonusNext[game.current]--; want = true
+            message("🎁 ${PNAMES[game.current]} uses a bonus roll", PCOLORS[game.current])
+        }
+        val extra = want && !game.done(game.current)
         if (!extra) {
             val prev = game.current
             game.sixRun = 0; game.nextPlayer()

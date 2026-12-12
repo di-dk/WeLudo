@@ -951,6 +951,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "Land on an opponent to send it back to its yard, and roll again.",
             "Star and start squares are safe. A token there cannot be cut or hit by any power except the Rocket Launcher (this can be switched off).",
             "A token needs an exact roll to get home. Getting home earns another roll.",
+            "A token thrown onto a trap or pick-up by a power sets it off, just as if it had walked there.",
             "The first player with all 4 tokens home wins. Play goes on for the other places."
         ))
         pairs("CONTROLS", listOf(

@@ -107,6 +107,7 @@ object Pw {
 }
 
 class MoveResult {
+    var owner = -1; var token = -1; var at = -1   // set on a chained result: whose token set the tile off, and where
     val captured = ArrayList<IntArray>()   // [player, token, rel] cut by landing
     val blasted = ArrayList<IntArray>()    // [player, token, rel] hit by fire / TNT
     var tile = -1
@@ -244,6 +245,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     /** Move token t of p by [steps] (from the yard, any steps value puts it on its start square). */
     fun apply(p: Int, t: Int, steps: Int): MoveResult {
         val res = MoveResult()
+        lastChain.clear()
         val to = target(p, t, steps)
         pos[p][t] = to
         lastSteps = steps
@@ -257,11 +259,37 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 res.burned = true; res.burnOwner = fire[0]
                 sendHome(p, t); deaths[p]++; kills[fire[0]]++
             } else if (powerMode) tiles.remove(ti)?.let { ty -> trigger(p, t, ti, ty, res) }
+            // tokens this power threw somewhere set off whatever they landed on
+            for (v in ArrayList(res.pushed)) chain(v[0], v[1])
+            res.swapped?.let { chain(it[0], it[1]); chain(p, t) }
+            if (res.tile == Pw.BANANA && !res.selfHit) chain(p, t)
         }
         for (v in res.captured + res.blasted) { kills[p]++; deaths[v[0]]++ }
         if (pos[p][t] == finish) res.reachedHome = true
         if (res.reachedHome && done(p) && p !in ranking && mode != Mode.DEATH) { ranking += p; res.playerFinished = true }
         return res
+    }
+
+    /** Results of tiles set off by tokens that a power moved (not by their own roll) during the last apply, flood or launch. */
+    val lastChain = ArrayList<MoveResult>()
+    /** Bonus rolls a player earned outside their own move; used up when their turn would otherwise end. */
+    val bonusNext = IntArray(types.size)
+    private val chainable = setOf(Pw.MINE, Pw.ICE, Pw.TNT, Pw.BANANA, Pw.BONUS, Pw.HEART, Pw.SHIELD, Pw.MAGIC, Pw.FIRE, Pw.LIGHTNING, Pw.BLIZZARD, Pw.PLANT)
+
+    /** Token u of q was moved by a power: if it now stands on a trap or pick-up, that goes off for its owner. */
+    private fun chain(q: Int, u: Int) {
+        if (!powerMode || lastChain.size >= 12) return
+        val r = pos[q][u]
+        if (r !in 0..last) return
+        val ti = tix(q, r)
+        val ty = tiles[ti] ?: return
+        if (ty !in chainable) return
+        tiles.remove(ti)
+        val sub = MoveResult(); sub.owner = q; sub.token = u; sub.at = r
+        trigger(q, u, ti, ty, sub)
+        for (v in sub.blasted) { kills[q]++; deaths[v[0]]++ }
+        if (sub.bonus) bonusNext[q]++
+        lastChain += sub
     }
 
     private var lastSteps = 0
@@ -468,6 +496,8 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 moved += intArrayOf(q, u, r, nr)
             }
         }
+        lastChain.clear()
+        for (m in moved) chain(m[0], m[1])
         return moved
     }
 
@@ -484,7 +514,12 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     /** Fire the launcher: the target goes home and the shooter recoils 2 squares. Returns the shooter's new position. */
     fun launch(p: Int, t: Int, q: Int, u: Int): Int {
         sendHome(q, u); kills[p]++; deaths[q]++
-        if (pos[p][t] >= 0) pos[p][t] = maxOf(0, pos[p][t] - 2)
+        lastChain.clear()
+        if (pos[p][t] >= 0) {
+            val before = pos[p][t]
+            pos[p][t] = maxOf(0, before - 2)
+            if (pos[p][t] != before) { chain(p, t); if (pos[p][t] < 0) return maxOf(0, before - 2) }
+        }
         return pos[p][t]
     }
 
