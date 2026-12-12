@@ -31,7 +31,7 @@ class Sound(ctx: Context) {
     private val rnd = Random(7)
 
     init {
-        val dir = File(ctx.filesDir, "snd_v12").apply { mkdirs() }
+        val dir = File(ctx.filesDir, "snd_v13").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
@@ -39,7 +39,7 @@ class Sound(ctx: Context) {
             "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd,
             "collect" to ::collect, "whoosh" to ::whoosh, "fuse" to ::fuse, "start" to ::startJingle,
             "pop" to ::pop, "slash" to ::slash, "firework" to ::firework, "drop" to ::drop,
-            "tick" to ::tick, "gong" to ::gong, "out" to ::out, "die" to ::die, "launch" to ::launch, "shatter" to ::shatter, "thunder" to ::thunder, "boing" to ::boing, "splash" to ::splash
+            "tick" to ::tick, "gong" to ::gong, "out" to ::out, "die" to ::die, "launch" to ::launch, "shatter" to ::shatter, "thunder" to ::thunder, "boing" to ::boing, "splash" to ::splash, "wind" to ::wind, "slip" to ::slip
         )
         Thread {   // synthesize off the UI thread so the first launch is not delayed
         for ((name, gen) in gens) {
@@ -373,6 +373,28 @@ class Sound(ctx: Context) {
         addTone(b, 0.0, 0.3, 180.0, 70.0, 0.6, 8.0, 0.4)
         var t = 0.15
         while (t < 0.9) { addTone(b, t, 0.06, 900.0 + rnd.nextDouble() * 1800, 600.0, 0.12 * (1.0 - t), 40.0); t += 0.03 + rnd.nextDouble() * 0.06 }   // droplets
+        return b
+    }
+
+    private fun wind(): FloatArray {
+        val b = buf(1.5)
+        val n = (1.4 * sr).toInt()
+        var lp = 0.0; var lp2 = 0.0
+        for (i in 0 until n) {   // howling gust: filtered noise that swells, with a wavering whistle
+            val t = i.toDouble() / n
+            lp = lp * 0.93 + (rnd.nextDouble() * 2 - 1) * 0.07
+            lp2 = lp2 * 0.6 + lp * 0.4
+            val swell = Math.sin(Math.PI * t)
+            b[i] += (lp2 * 6.0 * swell * (0.7 + 0.3 * Math.sin(2 * Math.PI * 5 * t))).toFloat()
+        }
+        addTone(b, 0.1, 1.2, 420.0, 760.0, 0.12, 1.2)
+        return b
+    }
+
+    private fun slip(): FloatArray {
+        val b = buf(0.7)
+        addTone(b, 0.0, 0.55, 1500.0, 320.0, 0.6, 2.5, 0.2)   // cartoon slide whistle
+        addNoise(b, 0.0, 0.5, 0.25, 5.0)
         return b
     }
 

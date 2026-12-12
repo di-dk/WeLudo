@@ -71,8 +71,10 @@ object Pw {
     const val FLOOD = 14
     const val TRAMPOLINE = 15
     const val PUSH = 16
-    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯", "🌟", "⚡", "❄️", "❤️", "🎁", "🔄", "🌊", "🤸", "👊")
-    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher", "Star Warp", "Lightning", "Blizzard", "Rescue", "Extra Roll", "Swap", "Flood", "Trampoline", "Push")
+    const val TORNADO = 17
+    const val BANANA = 18
+    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯", "🌟", "⚡", "❄️", "❤️", "🎁", "🔄", "🌊", "🤸", "👊", "🌪️", "🍌")
+    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher", "Star Warp", "Lightning", "Blizzard", "Rescue", "Extra Roll", "Swap", "Flood", "Trampoline", "Push", "Tornado", "Banana Peel")
     val INFO = arrayOf(
         "jumps 6 squares further",
         "can't be cut for 3 turns",
@@ -90,10 +92,12 @@ object Pw {
         "swaps places with the best-placed enemy token ahead of you",
         "you choose a direction and every token on the track moves 1 square that way (not on stars, not in a yard or home column)",
         "bounces your token 10 squares ahead in one jump",
-        "rolls a dice and shoves the nearest enemy ahead of you back by that many squares"
+        "rolls a dice and shoves the nearest enemy ahead of you back by that many squares",
+        "sweeps the next 6 squares and tosses every token there up to 6 squares forward or back at random",
+        "you slide straight ahead to the next corner: hit an enemy and it is out and you stop there; hit nobody and you crash and go home"
     )
     /** spawn weights (equal for everyone; only the board position is random) */
-    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1, 2, 1, 1, 2, 2, 1, 1, 2, 2)
+    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1, 2, 1, 1, 2, 2, 1, 1, 2, 2, 1, 2)
 }
 
 class MoveResult {
@@ -119,6 +123,9 @@ class MoveResult {
     val pushed = ArrayList<IntArray>()     // [player, token, old rel, new rel] moved back by a flood or push
     var pushRoll = 0                       // the dice rolled by a Push
     var flood = false                      // picked up a flood: a direction must be chosen
+    val swept = ArrayList<Int>()           // track squares a tornado passed over
+    var slideSteps = -1                    // banana peel: squares slid (-1 = no slide)
+    var slideFrom = -1
 }
 
 object Mode {
@@ -273,6 +280,54 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 else { res.selfHit = true; res.selfFrom = pos[p][t]; sendHome(p, t); deaths[p]++ }
             }
             Pw.FLOOD -> res.flood = true
+            Pw.TORNADO -> {
+                val caught = ArrayList<IntArray>()
+                for (k in 1..6) {
+                    val tk = (ti + k) % L
+                    res.swept += tk
+                    if (isSafe(tk)) continue
+                    for (q in 0 until n) {
+                        if (!active(q)) continue
+                        for (u in 0..3) {
+                            if (q == p && u == t) continue
+                            val r = pos[q][u]
+                            if (r !in 0..last || tix(q, r) != tk || shield[q][u] != 0) continue
+                            var d = powerRng.nextInt(6) + 1
+                            if (powerRng.nextBoolean()) d = -d
+                            val nr = (r + d).coerceIn(0, last)
+                            if (nr != r) caught += intArrayOf(q, u, r, nr)
+                        }
+                    }
+                }
+                for (v in caught) { pos[v[0]][v[1]] = v[3]; res.pushed += v }
+            }
+            Pw.BANANA -> {
+                // straight runs of the track end where it turns: after the 5th square of an arm's inward lane,
+                // at the outer end of the outward lane, and on the single outer-middle square
+                val o = ti % 13
+                val maxSteps = when { o == 11 -> 0; o == 12 -> 5; o in 5..10 -> 10 - o; else -> 4 - o }
+                var steps = 0
+                var hit = false
+                res.slideFrom = pos[p][t]
+                for (k in 1..maxSteps) {
+                    if (pos[p][t] + k > last) break
+                    steps = k
+                    val tk = (ti + k) % L
+                    if (isSafe(tk)) continue
+                    val e = enemiesOn(p, tk)
+                    if (e.isNotEmpty()) {
+                        for (v in e) { res.blasted += v; sendHome(v[0], v[1]) }
+                        hit = true
+                        break
+                    }
+                }
+                res.slideSteps = steps
+                pos[p][t] = pos[p][t] + steps
+                if (!hit) {   // nobody to stop the slide: crash at the corner
+                    if (shield[p][t] > 0) { shield[p][t] = 0; res.shieldBlocked = true }
+                    else { res.selfHit = true; res.selfFrom = pos[p][t]; sendHome(p, t); deaths[p]++ }
+                }
+            }
             Pw.TRAMPOLINE -> res.rocketSteps = min(10, finish - pos[p][t])
             Pw.PUSH -> for (k in 1..12) {
                 val tk = (ti + k) % L
@@ -556,6 +611,8 @@ object Bot {
                     Pw.FLOOD -> s += 25.0
                     Pw.TRAMPOLINE -> s += 28.0
                     Pw.PUSH -> s += 18.0
+                    Pw.TORNADO -> s += 8.0
+                    Pw.BANANA -> s -= if (shielded) 5.0 else 22.0 + to * 0.4
                     Pw.WARP -> s += 20.0
                     Pw.LIGHTNING -> s += 40.0
                     Pw.BLIZZARD -> s += 25.0

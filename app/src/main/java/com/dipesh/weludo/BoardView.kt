@@ -204,7 +204,7 @@ class BoardView(
 
 
     // ---------- animation objects ----------
-    private class Hop(val p: Int, val t: Int, val pts: List<PointF>, val start: Long, val stepMs: Long, val rocket: Boolean) { var landed = 0 }
+    private class Hop(val p: Int, val t: Int, val pts: List<PointF>, val start: Long, val stepMs: Long, val rocket: Boolean, val flat: Boolean = false) { var landed = 0 }
     private var hop: Hop? = null
 
     private class Fly(val p: Int, val t: Int, val from: PointF, val to: PointF, val start: Long, val dur: Long)
@@ -251,7 +251,7 @@ class BoardView(
     private val lineBursts = ArrayList<LineBurst>()
     private val powerCols = intArrayOf(0xFFFF9800.toInt(), 0xFF4DD0E1.toInt(), 0xFFFFD54F.toInt(), 0xFFFF5722.toInt(), 0xFFFF7043.toInt(), 0xFFFF1744.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5252.toInt(),
         0xFFFFD54F.toInt(), 0xFFFFF176.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5C8D.toInt(), 0xFFFF5252.toInt(), 0xFF69F0AE.toInt(),
-        0xFF29B6F6.toInt(), 0xFFFFA726.toInt(), 0xFFEF5350.toInt())
+        0xFF29B6F6.toInt(), 0xFFFFA726.toInt(), 0xFFEF5350.toInt(), 0xFFB0BEC5.toInt(), 0xFFFFEB3B.toInt())
     private fun burstLines(at: PointF, color: Int, radius: Float, delay: Long = 0) { lineBursts += LineBurst(at.x, at.y, now() + delay, color, radius) }
     private val flameCols = intArrayOf(0xFFE64A19.toInt(), 0xFFFF9800.toInt(), 0xFFFFEB3B.toInt(), 0xFFFFFFFF.toInt())
 
@@ -415,6 +415,8 @@ class BoardView(
 
     private class Blast(val x: Float, val y: Float, val start: Long, val power: Float)
     private class Bolt(val x: Float, val y: Float, val start: Long)
+    private class Twister(val pts: List<PointF>, val start: Long, val dur: Long)
+    private val twisters = ArrayList<Twister>()
     private val bolts = ArrayList<Bolt>()
     private val blasts = ArrayList<Blast>()
     private class Zone(val x: Float, val y: Float, val start: Long, val dur: Long, val safe: Boolean)
@@ -1024,6 +1026,59 @@ class BoardView(
                 invalidate()
                 return
             }
+            Pw.TORNADO -> {
+                sound.play("wind")
+                val path = ArrayList<PointF>(); path += landPt
+                for (tk in res.swept) path += trackPt(tk)
+                val dur = spd(1200)
+                twisters += Twister(path, now(), dur)
+                for (v in res.pushed) {   // each token is thrown as the funnel reaches its square
+                    val from = posOf(v[0], v[2], v[1]); val to = posOf(v[0], v[3], v[1])
+                    val k = res.swept.indexOf(game.tix(v[0], v[2])) + 1
+                    val dl = dur * k / max(1, res.swept.size)
+                    flies += Fly(v[0], v[1], from, to, now() + dl, spd(750))
+                    popups += Popup(from.x, from.y - cs, now() + dl, if (v[3] > v[2]) "🌪️ +${v[3] - v[2]}" else "🌪️ ${v[3] - v[2]}", 0xFFB0BEC5.toInt())
+                    emote(v[0], pick("😵‍💫", "😱", "🤢"), 700)
+                }
+                message(if (res.pushed.isEmpty()) "🌪️ Tornado — nobody in its path" else "🌪️ Tornado tossed ${res.pushed.size}!", 0xFFB0BEC5.toInt())
+                emote(p, pick("😎", "😈", "🌪️"))
+                wait = max(wait, 1900)
+            }
+            Pw.BANANA -> {
+                sound.play("slip")
+                message("🍌 Banana peel! Sliding…", 0xFFFFEB3B.toInt())
+                emote(p, pick("😱", "😵‍💫", "😬"))
+                val pts = ArrayList<PointF>()
+                for (r in res.slideFrom..res.slideFrom + max(0, res.slideSteps)) pts += posOf(p, r, t)
+                val endPt = pts.last()
+                val slideMs = 70L * (pts.size - 1)
+                if (pts.size > 1) hop = Hop(p, t, pts, now(), spd(70), false, true)
+                else hop = Hop(p, t, listOf(endPt, endPt), now(), spd(120), false, true)   // holds the pawn in place until the crash
+                for (v in res.blasted) flyHome(v[0], v[1], posOf(v[0], v[2], v[1]), spd(slideMs + 40))
+                after(slideMs + 40) {
+                    hop = null
+                    if (res.blasted.isNotEmpty()) {
+                        sound.play("capture"); sound.play("slash"); shake(cs * 0.25f); punch(endPt, 0.06f)
+                        slashes += Slash(endPt.x, endPt.y, now(), Color.WHITE)
+                        burst(endPt, 0xFFFFEB3B.toInt(), 26); rings += Ring(endPt.x, endPt.y, now(), 500, 0xFFFFEB3B.toInt(), cs * 2f)
+                        popups += Popup(endPt.x, endPt.y - cs, now(), "🍌 +${res.blasted.size}", 0xFFFFEB3B.toInt())
+                        message("🍌 ${PNAMES[p]} slid into ${PNAMES[res.blasted[0][0]]}!", 0xFFFFEB3B.toInt())
+                        emote(p, pick("😂", "😎", "🤣")); for (v in res.blasted) emote(v[0], pick("😭", "😡", "😱"), 300)
+                    } else if (res.selfHit) {
+                        sound.play("boom", 1.4f, 0.7f); sound.play("land"); shake(cs * 0.35f); punch(endPt, 0.07f)
+                        burstLines(endPt, Color.WHITE, cs * 2.4f); debris(endPt, 14); puff(endPt, 10)
+                        popups += Popup(endPt.x, endPt.y - cs, now(), "💥 CRASH", 0xFFFF5252.toInt())
+                        flyHome(p, t, endPt, 0)
+                        message("🍌 ${PNAMES[p]} crashed at the corner!", 0xFFFF5252.toInt())
+                        emote(p, pick("😵", "🤕", "😭")); emoteOthers(p) { pick("😂", "🤣", "🤭") }
+                    } else {
+                        burstLines(endPt, 0xFF4DD0E1.toInt(), cs * 2.2f)
+                        popups += Popup(endPt.x, endPt.y - cs * 1.6f, now(), "BLOCKED", 0xFF4DD0E1.toInt())
+                        message("🛡️ Shield saved you from the crash", 0xFF4DD0E1.toInt())
+                    }
+                }
+                wait = max(wait, slideMs + 1300)
+            }
             Pw.PUSH -> {
                 if (res.pushed.isEmpty()) { message("👊 Push — nobody ahead of you", 0xFFB0BEC5.toInt()); emote(p, pick("😅", "🙃")) }
                 else {
@@ -1315,6 +1370,29 @@ class BoardView(
             stroke.color = withAlpha(Color.WHITE, (255 * (1f - f * 0.5f)).toInt()); stroke.strokeWidth = cs * 0.12f
             c.drawPath(fxPath, stroke)
             spr(c, Art.fxSprite(0), bo.x, bo.y, cs * 2.4f * (1f - f * 0.5f), (255 * (1f - f)).toInt(), true)
+        }
+        // tornado: a wobbling funnel that travels along the squares it sweeps, throwing up dust
+        twisters.removeAll { n > it.start + it.dur }
+        for (tw in twisters) {
+            val f = ((n - tw.start).toFloat() / tw.dur).coerceIn(0f, 1f)
+            val pos = f * (tw.pts.size - 1)
+            val i0 = min(pos.toInt(), tw.pts.size - 2); val fr = pos - i0
+            val x = tw.pts[i0].x + (tw.pts[i0 + 1].x - tw.pts[i0].x) * fr
+            val y = tw.pts[i0].y + (tw.pts[i0 + 1].y - tw.pts[i0].y) * fr
+            fill.shader = null
+            fill.color = 0x44000000; c.drawOval(x - cs * 0.6f, y + cs * 0.1f, x + cs * 0.6f, y + cs * 0.4f, fill)
+            for (i in 0..7) {
+                val yy = y + cs * 0.2f - i * cs * 0.3f
+                val w = cs * (0.16f + i * 0.12f)
+                val wob = sin(n / 70.0 + i * 0.9).toFloat() * cs * 0.07f * i
+                fill.color = withAlpha(if (i % 2 == 0) 0xFFECEFF1.toInt() else 0xFF90A4AE.toInt(), 215)
+                c.drawOval(x + wob - w, yy - cs * 0.16f, x + wob + w, yy + cs * 0.16f, fill)
+                stroke.color = 0x99FFFFFF.toInt(); stroke.strokeWidth = cs * 0.04f
+                c.drawArc(x + wob - w, yy - cs * 0.16f, x + wob + w, yy + cs * 0.16f, ((n / 3f) + i * 50f) % 360f, 110f, false, stroke)
+            }
+            parts += Particle(x + (vis.nextFloat() - 0.5f) * cs, y + cs * 0.2f, (vis.nextFloat() - 0.5f) * cs * 6f, -cs * (1f + vis.nextFloat() * 4f),
+                if (vis.nextBoolean()) 0xFF8D6E63.toInt() else 0xFFCFD8DC.toInt(), vis.nextFloat() * 360f, 600f, 0.6f, 0.6f, cs * 0.08f, PK.SHARD)
+            if (!lowFx) parts += Particle(x, y + cs * 0.2f, (vis.nextFloat() - 0.5f) * cs * 2f, -cs * 0.4f, 0xFFEEEEEE.toInt(), 0f, 0f, 0.7f, 0.7f, cs * 0.14f, PK.SMOKE)
         }
         // launcher missiles
         missiles.removeAll { n > it.start + it.dur }
@@ -1966,7 +2044,7 @@ class BoardView(
         }
         for ((ti, ty) in game.tiles) {
             val pt = trackPt(ti)
-            val bad = ty == Pw.MINE || ty == Pw.ICE
+            val bad = ty == Pw.MINE || ty == Pw.ICE || ty == Pw.TNT || ty == Pw.BANANA
             val glow = if (bad) 0xFFFF1744.toInt() else Color.WHITE
             val bob = sin(n / 350.0 + ti).toFloat() * cs * 0.07f
             // glowing pad, pulse ring and soft shadow under the floating object
@@ -2104,6 +2182,7 @@ class BoardView(
                 val a = h.pts[k]; val b = h.pts[k + 1]
                 x = a.x + (b.x - a.x) * ef; y = a.y + (b.y - a.y) * ef
                 lift = sin(f * PI).toFloat() * cs * (if (steps == 1) max(1.3f, hypot(b.x - a.x, b.y - a.y) / cs * 0.4f) else 0.6f)
+                if (h.flat) lift = 0f   // sliding along the ground
                 if (!lowFx && !h.rocket) parts += Particle(x + (vis.nextFloat() - 0.5f) * cs * 0.3f, y - lift, (vis.nextFloat() - 0.5f) * cs,
                     -cs * 0.5f, PLIGHT[h.p], 0f, 0f, 0.4f, 0.4f, cs * 0.07f, PK.SPARK)   // glitter trail
                 if (h.rocket) {
