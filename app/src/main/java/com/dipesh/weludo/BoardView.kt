@@ -273,54 +273,32 @@ class BoardView(
     }
 
     /** An animated 3D power object whose base rests near (x, y); s is its height. */
+    /** An animated power object whose base rests near (x, y); s is its height. Uses the artwork images. */
     private fun drawPowerObj(c: Canvas, ty: Int, x: Float, y: Float, s: Float, n: Long, seed: Int) {
         fill.shader = null
         val t = n / 1000.0 + seed * 0.7
+        val spin = if (ty == Pw.SHIELD || ty == Pw.WARP || ty == Pw.BLIZZARD || ty == Pw.SWAP) cos(t * 2.0).toFloat() else 1f
+        val sx = if (abs(spin) < 0.12f) (if (spin < 0f) -0.12f else 0.12f) else spin
+        val tilt = when (ty) {
+            Pw.ROCKET, Pw.TNT, Pw.MINE, Pw.LIGHTNING, Pw.BONUS, Pw.LAUNCHER, Pw.MAGIC, Pw.ICE -> sin(t * 2.5).toFloat() * 7f
+            else -> 0f
+        }
+        val beat = if (ty == Pw.HEART) 1f + 0.08f * abs(sin(t * 4.0)).toFloat() else 1f
+        // light the object gives off
         when (ty) {
-            Pw.FIRE -> {
-                // glowing coals with a living flame on top
-                fill.color = 0xFF2B1B17.toInt(); c.drawOval(x - s * 0.42f, y - s * 0.02f, x + s * 0.42f, y + s * 0.22f, fill)
-                spr(c, Art.fxSprite(2), x, y + s * 0.1f, s * 0.42f, (170 + 70 * sin(n / 180.0)).toInt(), true)
-                drawFlame(c, x, y + s * 0.14f, s * 0.36f, s * 1.0f, n, seed)
-            }
-            Pw.MAGIC -> {
-                val rot = M3.mul(M3.tilt(), M3.mul(M3.ry(t * 2.2), M3.rx(t * 1.3)))
-                Art.drawDice3D(c, x, y - s * 0.32f, s * 0.25f, rot, 10, 0f)
-                for (i in 0..2) {
-                    val a = t * 3 + i * 2.094
-                    star(c, x + (cos(a) * s * 0.55f).toFloat(), y - s * 0.32f + (sin(a) * s * 0.22f).toFloat(), s * 0.1f, 0xFFFFF59D.toInt())
-                }
-            }
-            else -> {
-                val spin = if (ty == Pw.SHIELD || ty == Pw.ICE || ty == Pw.WARP || ty == Pw.BLIZZARD || ty == Pw.SWAP) cos(t * 2.0).toFloat() else 1f
-                val sx = if (abs(spin) < 0.12f) (if (spin < 0f) -0.12f else 0.12f) else spin
-                val tilt = when (ty) {
-                    Pw.ROCKET -> 12f + sin(t * 3).toFloat() * 6f
-                    Pw.TNT, Pw.MINE, Pw.LIGHTNING, Pw.BONUS, Pw.HEART, Pw.LAUNCHER -> sin(t * 2.5).toFloat() * 7f
-                    else -> 0f
-                }
-                c.save()
-                c.rotate(tilt, x, y - s * 0.3f)
-                if (ty == Pw.ROCKET) {
-                    c.save(); c.scale(1f, -1f, x, y + s * 0.03f)
-                    drawFlame(c, x, y + s * 0.03f, s * 0.11f, s * 0.42f, n, seed)
-                    c.restore()
-                }
-                c.scale(sx, 1f, x, y)
-                c.drawBitmap(Art.powerSprite(ty, (s * 1.1f).toInt()), null, RectF(x - s * 0.5f, y - s * 0.85f, x + s * 0.5f, y + s * 0.15f), bmpPaint)
-                c.restore()
-                when (ty) {
-                    Pw.TNT -> star(c, x + s * 0.16f, y - s * 0.77f, s * (0.1f + 0.07f * abs(sin(n / 60.0)).toFloat()), 0xFFFFEB3B.toInt())
-                    Pw.MINE -> if ((n / 350L) % 2L == 0L) {
-                        fill.color = 0x66FF1744; c.drawCircle(x, y - s * 0.31f, s * 0.17f, fill)
-                        fill.color = 0xFFFF5252.toInt(); c.drawCircle(x, y - s * 0.31f, s * 0.07f, fill)
-                    }
-                    Pw.SHIELD, Pw.ICE -> {
-                        val a = t * 2.6
-                        star(c, x + (cos(a) * s * 0.5f).toFloat(), y - s * 0.4f + (sin(a) * s * 0.3f).toFloat(), s * 0.09f, Color.WHITE)
-                    }
-                }
-            }
+            Pw.FIRE -> spr(c, Art.fxSprite(1), x, y - s * 0.4f, s * 0.8f, (120 + 70 * sin(n / 150.0)).toInt(), true)
+            Pw.ICE, Pw.BLIZZARD -> spr(c, Art.fxSprite(3), x, y - s * 0.35f, s * 0.75f, 90, true)
+            Pw.MAGIC, Pw.WARP, Pw.LIGHTNING -> spr(c, Art.fxSprite(0), x, y - s * 0.35f, s * 0.7f, (60 + 40 * sin(n / 200.0)).toInt(), true)
+        }
+        c.save()
+        c.rotate(tilt, x, y - s * 0.3f)
+        c.scale(sx * beat, beat, x, y - s * 0.35f)
+        tmpR.set(x - s * 0.5f, y - s * 0.85f, x + s * 0.5f, y + s * 0.15f)
+        c.drawBitmap(Art.powerSprite(ty, (s * 1.1f).toInt()), null, tmpR, bmpPaint)
+        c.restore()
+        if (ty == Pw.SHIELD || ty == Pw.ICE || ty == Pw.MAGIC || ty == Pw.WARP) {   // a glint circling it
+            val a = t * 2.6
+            star(c, x + (cos(a) * s * 0.5f).toFloat(), y - s * 0.4f + (sin(a) * s * 0.3f).toFloat(), s * 0.09f, Color.WHITE)
         }
     }
 
@@ -1110,7 +1088,7 @@ class BoardView(
         if (res.playerFinished) {
             message("${PNAMES[p]} finished ${ordinal(game.ranking.size)}!", PCOLORS[p])
             sound.play("win"); confetti(); fireworks(if (lowFx) 3 else 6); wait = 1500
-            iconPop("🏆", boardCenter()); flash(PCOLORS[p], 500, 90)
+            icons += IconFly("", boardCenter(), PointF(bx + bs / 2, by + bs / 2 - cs * 1.6f), now(), 1500, true, Art.TROPHY); flash(PCOLORS[p], 500, 90)
             emote(p, pick("🏆", "🥳", "👑")); emoteOthers(p) { pick("👏", "😮", "😤", "🙌") }
         }
         if (game.mode == Mode.DEATH) for (v in res.captured + res.blasted) if (game.done(v[0])) {
@@ -1198,6 +1176,13 @@ class BoardView(
                 if (t > 0.45f) spr(c, Art.fxSprite(5), lx, ly - base * 0.3f * (t - 0.45f), rr * 1.1f, (200 * (1f - t)).toInt(), false)
                 spr(c, Art.fxSprite(kind), lx, ly, rr, (255 * (1f - t) * (1f - t)).toInt(), true)
             }
+            Art.explosionArt()?.let { ex ->   // the painted fireball swells and fades with the blast
+                val rr = base * (0.9f + 1.5f * e); val cy0 = bl.y - base * 0.3f * e
+                tmpR.set(bl.x - rr, cy0 - rr, bl.x + rr, cy0 + rr)
+                sprPaint.alpha = (255 * (1f - t) * (1f - t * 0.3f)).toInt().coerceIn(0, 255)
+                c.drawBitmap(ex, null, tmpR, sprPaint)
+                sprPaint.alpha = 255
+            }
             if (t < 0.4f) spr(c, Art.fxSprite(0), bl.x, bl.y, base * 3.2f * (0.3f + t / 0.4f), (255 * (1f - t / 0.4f)).toInt(), true)
         }
         // lightning bolts: a jagged streak from the sky that re-forks a few times, with a bright strike point
@@ -1232,12 +1217,11 @@ class BoardView(
             val y = u * u * ms.from.y + 2 * u * e * ky + e * e * ms.to.y
             val dx = 2 * u * (kx - ms.from.x) + 2 * e * (ms.to.x - kx)
             val dy = 2 * u * (ky - ms.from.y) + 2 * e * (ms.to.y - ky)
-            val ang = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
+            val ang = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat() + 55f
             parts += Particle(x, y, (vis.nextFloat() - 0.5f) * cs, (vis.nextFloat() - 0.5f) * cs, 0xFFFFC107.toInt(), 0f, 0f, 0.45f, 0.45f, cs * 0.24f, PK.FLAME)
             parts += Particle(x, y, (vis.nextFloat() - 0.5f) * cs * 0.5f, -cs * 0.3f, 0xFFEEEEEE.toInt(), 0f, 0f, 0.9f, 0.9f, cs * 0.14f, PK.SMOKE)
-            val rs = cs * 1.3f
+            val rs = cs * 1.5f
             c.save(); c.rotate(ang, x, y)
-            spr(c, Art.fxSprite(0), x, y + rs * 0.55f, rs * 0.55f, 255, true)
             tmpR.set(x - rs / 2, y - rs / 2, x + rs / 2, y + rs / 2)
             c.drawBitmap(Art.powerSprite(Pw.ROCKET, rs.toInt()), null, tmpR, bmpPaint)
             c.restore()
@@ -2015,12 +1999,10 @@ class BoardView(
             }
             if (h.rocket && k < steps) {   // the pawn rides a rocket
                 val a = h.pts[k]; val b = h.pts[k + 1]
-                val ang = Math.toDegrees(kotlin.math.atan2((b.y - a.y).toDouble(), (b.x - a.x).toDouble())).toFloat() + 90f
-                val rs = cs * 1.3f; val ry0 = y + r * 0.22f - lift
+                // the rocket artwork already leans about 35 degrees to the right, so turn it by that much less
+                val ang = Math.toDegrees(kotlin.math.atan2((b.y - a.y).toDouble(), (b.x - a.x).toDouble())).toFloat() + 55f
+                val rs = cs * 1.5f; val ry0 = y + r * 0.22f - lift
                 c.save(); c.rotate(ang, x, ry0)
-                c.save(); c.scale(1f, -1f, x, ry0 + rs * 0.4f)
-                drawFlame(c, x, ry0 + rs * 0.4f, rs * 0.17f, rs * 0.8f, n, 3)
-                c.restore()
                 c.drawBitmap(Art.powerSprite(Pw.ROCKET, rs.toInt()), null, RectF(x - rs / 2, ry0 - rs / 2, x + rs / 2, ry0 + rs / 2), bmpPaint)
                 c.restore()
             }
@@ -2101,7 +2083,7 @@ class BoardView(
             spr(c, Art.fxSprite(3), x, ground - r * 0.9f, r * 2.3f, 110, true)
             val bw = r * 1.3f * iceIn; val top = ground - r * 2.95f * iceIn
             tmpR.set(x - bw, top, x + bw, ground + r * 0.38f)
-            sprPaint.alpha = 240
+            sprPaint.alpha = 170   // see-through, so the frozen pawn shows inside
             c.drawBitmap(Art.iceBlock(), null, tmpR, sprPaint)
             sprPaint.alpha = 255
             for (i in 0..2) {
@@ -2208,7 +2190,8 @@ class BoardView(
             stroke.color = Color.WHITE; stroke.strokeWidth = B * 0.03f
             c.drawCircle(m.centerX(), m.centerY(), m.width() / 2 * bump, stroke)
             emoji.textSize = m.width() * 0.55f
-            Art.drawDice3D(c, m.centerX(), m.centerY() - m.width() * 0.06f, m.width() * 0.2f, M3.mul(M3.tilt(), M3.ry(n / 450.0)), 10, 0f)
+            tmpR.set(m.centerX() - m.width() * 0.4f, m.centerY() - m.width() * 0.4f, m.centerX() + m.width() * 0.4f, m.centerY() + m.width() * 0.4f)
+            c.drawBitmap(Art.powerSprite(Pw.MAGIC, 64), null, tmpR, bmpPaint)
             if (game.magic[p] > 1) {
                 text.textSize = m.width() * 0.38f; text.color = Color.WHITE
                 c.drawText("×${game.magic[p]}", m.right + m.width() * 0.1f, m.bottom, text)

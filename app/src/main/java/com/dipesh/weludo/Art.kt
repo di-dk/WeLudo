@@ -204,6 +204,13 @@ object Art {
         fill.shader = null
         fill.color = withAlpha(Color.BLACK, (95 * sh).toInt())
         c.drawOval(x - r * 0.9f * sh, ground - r * 0.5f * sh, x + r * 0.9f * sh, ground + r * 0.55f * sh, fill)
+        val art = pawnArt(p)
+        if (art != null) {
+            val hgt = r * 2.9f
+            val top = ground - lift - hgt * 0.90f
+            c.drawBitmap(art, null, RectF(x - hgt / 2, top, x + hgt / 2, top + hgt), bmp)
+            return
+        }
         val spr = pawn(p)
         val g = geo ?: return
         val k = (r * 1.7f) / g.baseW
@@ -216,6 +223,7 @@ object Art {
     fun clearCaches() {
         for (i in faceCache.indices) faceCache[i] = null
         for (i in pawnBmp.indices) pawnBmp[i] = null
+        for (i in pawnTint.indices) pawnTint[i] = null
     }
 
     // ---------- dice ----------
@@ -354,6 +362,41 @@ object Art {
         out.close()
     }
 
+    // ---------- artwork images (res/drawable-nodpi/art_*.png) ----------
+    private var res: android.content.res.Resources? = null
+    fun init(ctx: android.content.Context) { res = ctx.applicationContext.resources }
+
+    private val assetCache = HashMap<Int, Bitmap>()
+    private fun asset(id: Int): Bitmap? {
+        assetCache[id]?.let { return it }
+        val r = res ?: return null
+        val o = android.graphics.BitmapFactory.Options().apply { inScaled = false }
+        val b = android.graphics.BitmapFactory.decodeResource(r, id, o) ?: return null
+        assetCache[id] = b
+        return b
+    }
+
+    private val powerRes = intArrayOf(
+        R.drawable.art_rocket, R.drawable.art_shield, R.drawable.art_magic, R.drawable.art_fire, R.drawable.art_tnt,
+        R.drawable.art_mine, R.drawable.art_ice, R.drawable.art_launcher, R.drawable.art_warp, R.drawable.art_lightning,
+        R.drawable.art_blizzard, R.drawable.art_heart, R.drawable.art_bonus, R.drawable.art_swap
+    )
+    const val TROPHY = 100
+    fun explosionArt(): Bitmap? = asset(R.drawable.art_explosion)
+
+    private val pawnTint = arrayOfNulls<Bitmap>(10)
+    /** The white pawn artwork tinted to a player's colour (its shading and highlights are kept). */
+    private fun pawnArt(p: Int): Bitmap? {
+        pawnTint[p]?.let { return it }
+        val base = asset(R.drawable.art_pawn) ?: return null
+        val b = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
+        val pt = Paint(Paint.FILTER_BITMAP_FLAG)
+        pt.colorFilter = android.graphics.LightingColorFilter(lighten(PCOLORS[p], 0.12f), 0x00141414)
+        Canvas(b).drawBitmap(base, 0f, 0f, pt)
+        pawnTint[p] = b
+        return b
+    }
+
     // ---------- 3D power objects ----------
     private val powerCache = HashMap<Int, Bitmap>()
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = Color.WHITE; typeface = android.graphics.Typeface.DEFAULT_BOLD }
@@ -365,6 +408,8 @@ object Art {
 
     /** Shaded object for a power-up (rocket, shield, TNT, mine, ice crystal), painted once and cached. */
     fun powerSprite(type: Int, sizePx: Int): Bitmap {
+        if (type == TROPHY) asset(R.drawable.art_trophy)?.let { return it }
+        if (type in powerRes.indices) asset(powerRes[type])?.let { return it }
         if (type == Pw.SHIELD) return shieldObj()   // lit 3D reliefs, one size each
         if (type == Pw.ICE) return crystal()
         val S = ((max(32, sizePx) + 15) / 16) * 16
@@ -683,7 +728,7 @@ object Art {
     }
 
     private var iceBmp: Bitmap? = null
-    fun iceBlock(): Bitmap = iceBmp ?: relief(176, ::iceBlockShape).also { iceBmp = it }
+    fun iceBlock(): Bitmap = asset(R.drawable.art_iceblock) ?: iceBmp ?: relief(176, ::iceBlockShape).also { iceBmp = it }
     private var crystalBmp: Bitmap? = null
     fun crystal(): Bitmap = crystalBmp ?: relief(160, ::crystalShape).also { crystalBmp = it }
     private var shieldBmp: Bitmap? = null
@@ -708,6 +753,7 @@ object Art {
      * (as glass is), a honeycomb that curves round the surface, and a specular highlight.
      */
     fun dome(): Bitmap {
+        asset(R.drawable.art_bubble)?.let { return it }
         domeBmp?.let { return it }
         val S = 208
         val px = IntArray(S * S)
@@ -784,7 +830,7 @@ object Art {
     }
 
     /** Pre-compute the heavier sprites off the UI thread. */
-    fun warm() { flames(); dome(); iceBlock(); crystal(); shieldObj() }
+    fun warm() { flames(); dome(); iceBlock(); for (i in powerRes.indices) powerSprite(i, 64); for (p in 0..3) pawnArt(p) }
 
     private var flakeBmp: Bitmap? = null
     fun snowflake(): Bitmap {

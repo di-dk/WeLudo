@@ -69,13 +69,14 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        Art.init(this)
         prefs = getSharedPreferences("weludo", Context.MODE_PRIVATE)
         loadSettings()
         sound = Sound(this)
         music = Music(this)
         music.enabled = musicOn
         music.start()
-        Thread { for (p in 0..3) Art.pawn(p); Art.warm() }.start()   // warm up 3D pawn sprites off the UI thread
+        Thread { Art.warm() }.start()   // warm up 3D pawn sprites off the UI thread
         sound.enabled = soundOn
         sensors = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         showMenu()
