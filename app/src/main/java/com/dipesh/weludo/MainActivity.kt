@@ -58,6 +58,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var turnToast = false
     private var powerAll = false
     private var pwMask = -1   // which power-ups may appear (bit per power)
+    private var pwFreq = 2    // how often they appear: 0 very rare .. 4 very often
 
     private val avatarViews = arrayOfNulls<AvatarView>(10)
     private var updateInfo: Updater.Info? = null
@@ -102,6 +103,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         for (i in 0..9) Palette.custom[i] = prefs.getString("name_$i", null)
         powerAll = prefs.getBoolean("powerAll", false)
         pwMask = prefs.getInt("pwMask", -1)
+        pwFreq = prefs.getInt("pwFreq", 2).coerceIn(0, 4)
         seats = prefs.getInt("seats", 4).coerceIn(4, 10)
     }
 
@@ -182,7 +184,29 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val sp = SpannableStringBuilder(title + "\n" + sub)
         sp.setSpan(android.text.style.RelativeSizeSpan(0.62f), title.length + 1, sp.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sp.setSpan(ForegroundColorSpan(0xDDFFFFFF.toInt()), title.length + 1, sp.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        return button("", color, 22f) { onClick() }.apply { text = sp; setPadding(dp(12), dp(18), dp(12), dp(20)); setLineSpacing(dp(2).toFloat(), 1f) }
+        return button("", color, 20f) { onClick() }.apply { text = sp; setPadding(dp(10), dp(8), dp(10), dp(12)); setLineSpacing(dp(3).toFloat(), 1f) }
+    }
+
+    /** A settings-style row: text on the left, an On/Off pill on the right; the whole row toggles. */
+    private fun switchRow(text: String, initial: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
+        var on = initial
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0x26FFFFFF); setStroke(dp(1), 0x40FFFFFF) }
+            isFocusable = true; isClickable = true
+        }
+        val pill = label("", 13f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(dp(16), dp(6), dp(16), dp(6)) }
+        fun paint() {
+            pill.text = if (on) "On" else "Off"
+            pill.background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(if (on) 0xFF2E7D32.toInt() else 0xFF5B5A8C.toInt()) }
+        }
+        paint()
+        row.addView(label(text, 14f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
+        row.addView(pill)
+        row.setOnClickListener { on = !on; paint(); sound.play("click"); onChange(on) }
+        row.setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.03f else 1f).scaleY(if (f) 1.03f else 1f).setDuration(120).start() }
+        return row
     }
 
     private fun iconButton(icon: String, name: String, onClick: () -> Unit) = button("$icon\n$name", 0xFF3D3A9E.toInt(), 13f) { onClick() }.apply {
@@ -230,35 +254,46 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             left.addView(b, lp(14)); first = b
         }
 
-        // game modes
-        left.addView(sectionTitle("PLAY"), lp(18))
-        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val classic = modeCard("🎲  CLASSIC", "Traditional rules", 0xFFE65100.toInt()) { newGame(false) }
-        val power = modeCard("⚡  POWER", Pw.ICON.indices.joinToString(" ") { Pw.ICON[it] }, 0xFF8E24AA.toInt()) { newGame(true) }
-        modes.addView(classic, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
-        modes.addView(power, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        left.addView(modes, lp(8))
-        val modes2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun w1(last: Boolean) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (!last) rightMargin = dp(8) }
-        modes2.addView(modeCard("🏃 QUICK", "2 home wins", 0xFF00897B.toInt()) { newGame(powerAll, Mode.QUICK) }, w1(false))
-        modes2.addView(modeCard("⏱ 5 MIN", "Top score wins", 0xFF1565C0.toInt()) { newGame(powerAll, Mode.TIMED) }, w1(false))
-        modes2.addView(modeCard("☠ DEATH", "Cut = gone", 0xFFC62828.toInt()) { newGame(powerAll, Mode.DEATH) }, w1(true))
-        left.addView(modes2, lp(10))
-        fun pwLabel() = "⚡ Power-ups in Quick / 5 Min / Death: " + (if (powerAll) "On" else "Off")
-        left.addView(button(pwLabel(), 0xFF4A4790.toInt(), 13f) { v ->
-            powerAll = !powerAll; prefs.edit().putBoolean("powerAll", powerAll).apply(); v.text = pwLabel()
-        }, lp(8))
+        // game modes: a two-column grid of equal tiles
+        left.addView(sectionTitle("PLAY"), lp(20))
         val pwOn = Pw.NAME.indices.count { (pwMask and (1 shl it)) != 0 }
-        left.addView(button("🧩  Choose power-ups  ($pwOn of ${Pw.NAME.size} on)", 0xFF4A4790.toInt(), 13f) { showPowers() }, lp(8))
+        val classic = modeCard("Classic", "Traditional rules", 0xFFE65100.toInt()) { newGame(false) }
+        val tiles = listOf(
+            classic,
+            modeCard("Power", "$pwOn power-ups in play", 0xFF8E24AA.toInt()) { newGame(true) },
+            modeCard("Quick", "First 2 tokens home", 0xFF00897B.toInt()) { newGame(powerAll, Mode.QUICK) },
+            modeCard("5 Minutes", "Best score on the clock", 0xFF1565C0.toInt()) { newGame(powerAll, Mode.TIMED) },
+            modeCard("Death Match", "Cut tokens are gone", 0xFFC62828.toInt()) { newGame(powerAll, Mode.DEATH) },
+            modeCard("Power-ups", "Choose which appear", 0xFF4A4790.toInt()) { showPowers() }
+        )
+        for (r in 0 until 3) {
+            val rowL = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            rowL.addView(tiles[r * 2], LinearLayout.LayoutParams(0, dp(96), 1f).apply { rightMargin = dp(10) })
+            rowL.addView(tiles[r * 2 + 1], LinearLayout.LayoutParams(0, dp(96), 1f))
+            left.addView(rowL, lp(if (r == 0) 8 else 10))
+        }
+        left.addView(switchRow("Power-ups in Quick, 5 Minutes and Death Match", powerAll) { on ->
+            powerAll = on; prefs.edit().putBoolean("powerAll", on).apply()
+        }, lp(12))
+        val freqNames = arrayOf("Very rare", "Rare", "Normal", "Often", "Very often")
+        left.addView(button("Power-up frequency: ${freqNames[pwFreq]}", 0xFF4A4790.toInt(), 14f) { v ->
+            pwFreq = (pwFreq + 1) % 5
+            prefs.edit().putInt("pwFreq", pwFreq).apply()
+            v.text = "Power-up frequency: ${freqNames[pwFreq]}"
+        }, lp(10))
         if (first == null) first = classic
 
         // players card
         right.addView(sectionTitle("PLAYERS"), lp(if (wide) 4 else 22))
         val pc = card()
-        right.addView(button("👥  Board: $seats seats  ·  tap to change (4–10)", 0xFF4A4790.toInt(), 15f) {
-            seats = if (seats >= 10) 4 else seats + 1
-            prefs.edit().putInt("seats", seats).apply(); showMenu()
-        }, lp(8))
+        fun setSeats(v: Int) { seats = v.coerceIn(4, 10); prefs.edit().putInt("seats", seats).apply(); showMenu() }
+        val seatRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        seatRow.addView(label("Seats on the board", 15f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        seatRow.addView(button("−", 0xFF4A4790.toInt(), 18f) { setSeats(seats - 1) }.apply { setPadding(0, dp(8), 0, dp(10)) }, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
+        seatRow.addView(label("$seats", 20f).apply { typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
+        seatRow.addView(button("+", 0xFF4A4790.toInt(), 18f) { setSeats(seats + 1) }.apply { setPadding(0, dp(8), 0, dp(10)) }, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
+        pc.addView(seatRow)
         for (p in 0 until seats) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
@@ -288,8 +323,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
                 v.text = typeLabel(types[p]); v.background = bg(colorFor(types[p])); saveSettings()
                 avatarViews[p]?.let { it.bot = types[p] == PType.BOT; it.invalidate() }
             }
-            row.addView(b, LinearLayout.LayoutParams(dp(160), ViewGroup.LayoutParams.WRAP_CONTENT))
-            pc.addView(row, lp(if (p == 0) 0 else 10))
+            row.addView(b, LinearLayout.LayoutParams(dp(140), ViewGroup.LayoutParams.WRAP_CONTENT))
+            pc.addView(row, lp(if (p == 0) 14 else 10))
         }
         pc.addView(label("Tap a picture to set a photo · hold to remove", 12f, 0x99FFFFFF.toInt()), lp(12))
         right.addView(pc, lp(8))
@@ -621,7 +656,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
 
     private fun startGame(g: Game) {
         board?.dispose()
-        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx, emotesOn, turnToast)
+        val b = BoardView(this, g, this, sound, speedVals[speedIdx], autoMove, instantRoll, lowFx, emotesOn, turnToast, pwFreq)
         board = b
         setContentView(b)
         immersive()
@@ -700,31 +735,85 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             .show()
     }
 
+    /** How to play: a full page with short sections and the power-ups shown with their artwork. */
     private fun showHelp() {
-        val msg = listOf(
-            "• Roll a 6 to bring a token out of the yard.",
-            "• Rolling a 6 gives you another roll. Three 6s in a row loses the turn (option).",
-            "• Landing on an opponent sends it back to its yard — and you roll again.",
-            "• Star and start squares are safe: no one can be cut there (option).",
-            "• Get a token home with an exact roll for a bonus roll.",
-            "• First to bring all 4 tokens home wins; play continues for 2nd and 3rd.",
-            "",
-            "Boards: 4 seats is the classic square board; 5 to 10 seats use a star board with one arm per player.",
-            "",
-            "Modes",
-            "• Quick: first to get 2 tokens home wins.",
-            "• 5 Minutes: highest score when the clock runs out (squares moved + 15 per cut).",
-            "• Death Match: no safe squares, and a cut token is gone for good.",
-            "",
-            "⚡ Power mode — land on a tile to trigger it:",
-            Pw.ICON.indices.joinToString("\n") { "${Pw.ICON[it]}  ${Pw.NAME[it]}: ${Pw.INFO[it]}" },
-            "Tap the 🎲 badge on your box (TV: ▲) to use a saved Magic Dice.",
-            "",
-            "Controls",
-            "• Phone/tablet: tap your dice (or shake), then tap a glowing token.",
-            "• TV remote: OK to roll, ◀ ▶ to pick a token, OK to move, Back to pause.",
-        ).joinToString("\n")
-        dialog = AlertDialog.Builder(this, dialogTheme).setTitle("How to play").setMessage(msg).setPositiveButton("OK", null).show()
+        dialog?.dismiss()
+        colorScreen = true   // Back returns to the home screen
+        val dm = resources.displayMetrics
+        val root = FrameLayout(this)
+        root.addView(MenuBgView(this, true), FrameLayout.LayoutParams(-1, -1))
+        val scroll = ScrollView(this)
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(28)) }
+        scroll.addView(body, FrameLayout.LayoutParams(minOf(dm.widthPixels, dp(720)), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(label("How to play", 26f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; typeface = Typeface.DEFAULT_BOLD },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val close = button("✕  Close", 0xFF4A4790.toInt(), 15f) { colorScreen = false; showMenu() }
+        top.addView(close)
+        body.addView(top)
+
+        fun para(s: String, size: Float = 15f, color: Int = Color.WHITE) = label(s, size, color).apply { gravity = Gravity.START; setLineSpacing(dp(3).toFloat(), 1f) }
+        fun section(title: String, lines: List<String>) {
+            body.addView(sectionTitle(title), lp(22))
+            val c = card()
+            lines.forEachIndexed { i, s -> c.addView(para(s), lp(if (i == 0) 0 else 12)) }
+            body.addView(c, lp(8))
+        }
+        fun pairs(title: String, items: List<Pair<String, String>>) {
+            body.addView(sectionTitle(title), lp(22))
+            val c = card()
+            items.forEachIndexed { i, (name, info) ->
+                c.addView(para(name).apply { typeface = Typeface.DEFAULT_BOLD }, lp(if (i == 0) 0 else 14))
+                c.addView(para(info, 14f, 0xD9FFFFFF.toInt()), lp(2))
+            }
+            body.addView(c, lp(8))
+        }
+
+        section("THE BASICS", listOf(
+            "Roll a 6 to bring a token out of your yard.",
+            "A 6 gives you another roll. Three 6s in a row lose the turn (this can be switched off).",
+            "Land on an opponent to send it back to its yard, and roll again.",
+            "Star and start squares are safe. A token there cannot be cut or hit by any power (this can be switched off).",
+            "A token needs an exact roll to get home. Getting home earns another roll.",
+            "The first player with all 4 tokens home wins. Play goes on for the other places."
+        ))
+        pairs("CONTROLS", listOf(
+            "Phone or tablet" to "Tap your dice or shake the device to roll, then tap a glowing token.",
+            "TV remote" to "OK to roll, ◀ ▶ to choose a token, OK to move, Back to pause."
+        ))
+        pairs("GAME MODES", listOf(
+            "Classic" to "Traditional Ludo.",
+            "Power" to "Power-up tiles appear on the board. Land on one to set it off.",
+            "Quick" to "The first player to get 2 tokens home wins.",
+            "5 Minutes" to "The highest score when the clock runs out wins: squares moved plus 15 for each cut.",
+            "Death Match" to "No safe squares, and a cut token is gone for good."
+        ))
+        pairs("BOARDS", listOf(
+            "4 seats" to "The classic square board.",
+            "5 to 10 seats" to "A star board with one arm per player. Every token still goes all the way round."
+        ))
+
+        body.addView(sectionTitle("POWER-UPS"), lp(22))
+        val pc = card()
+        for (i in Pw.NAME.indices) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val iv = android.widget.ImageView(this)
+            iv.setImageBitmap(Art.powerSprite(i, 128))
+            row.addView(iv, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(14) })
+            val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            txt.addView(para(Pw.NAME[i]).apply { typeface = Typeface.DEFAULT_BOLD })
+            txt.addView(para(Pw.INFO[i].replaceFirstChar { it.uppercase() } + ".", 14f, 0xD9FFFFFF.toInt()), lp(2))
+            row.addView(txt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            pc.addView(row, lp(if (i == 0) 0 else 14))
+        }
+        pc.addView(para("A saved Magic Dice shows as a badge on your box. Tap it (TV: ▲) before rolling to choose your number.", 13f, 0xB3FFFFFF.toInt()), lp(16))
+        body.addView(pc, lp(8))
+
+        setContentView(root)
+        immersive()
+        close.requestFocus()
     }
 
     // ---------- lifecycle ----------

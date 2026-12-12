@@ -85,7 +85,7 @@ object Pw {
         "freezes your token so it misses a turn",
         "fire a rocket at any enemy token you choose; the recoil pushes your token back 2 squares",
         "jumps ahead to the next star or start square",
-        "1 to 3 bolts strike random enemy tokens anywhere on the track and send them home",
+        "1 to 3 bolts strike random tokens anywhere on the track, yours included, and send them home",
         "freezes every unshielded enemy token on the track for a turn",
         "brings one of your tokens out of the yard onto your start square",
         "roll the dice again",
@@ -122,6 +122,7 @@ class MoveResult {
     var swapFrom = -1                      // own rel before the swap
     val pushed = ArrayList<IntArray>()     // [player, token, old rel, new rel] moved back by a flood or push
     var pushRoll = 0                       // the dice rolled by a Push
+    val selfStruck = ArrayList<IntArray>() // own tokens hit by one's own lightning
     var flood = false                      // picked up a flood: a direction must be chosen
     val swept = ArrayList<Int>()           // track squares a tornado passed over
     var slideSteps = -1                    // banana peel: squares slid (-1 = no slide)
@@ -353,10 +354,10 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 res.rocketSteps = k
             }
             Pw.LIGHTNING -> {
-                // 1 to 3 bolts, each on a random enemy token anywhere on the track (stars and shields protect)
+                // 1 to 3 bolts, each on a random token anywhere on the track, the striker's own included (stars and shields protect)
                 val cand = ArrayList<IntArray>()
                 for (q in 0 until n) {
-                    if (q == p || !active(q)) continue
+                    if (!active(q)) continue
                     for (u in 0..3) {
                         val r = pos[q][u]
                         if (r in 0..last && shield[q][u] == 0 && !isSafe(tix(q, r))) cand += intArrayOf(q, u, r)
@@ -365,7 +366,8 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 val bolts = minOf(cand.size, powerRng.nextInt(3) + 1)
                 for (i in 0 until bolts) {
                     val v = cand.removeAt(powerRng.nextInt(cand.size))
-                    res.blasted += v; sendHome(v[0], v[1])
+                    if (v[0] == p) { res.selfStruck += v; deaths[p]++ } else res.blasted += v
+                    sendHome(v[0], v[1])
                 }
             }
             Pw.BLIZZARD -> for (q in 0 until n) {

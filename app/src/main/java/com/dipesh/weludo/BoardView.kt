@@ -133,7 +133,9 @@ class BoardView(
     private val instantRoll: Boolean,
     private val lowFx: Boolean = false,
     private val emotes: Boolean = true,
-    private val turnToast: Boolean = false
+    private val turnToast: Boolean = false,
+    /** How often power-ups appear: 0 very rare .. 4 very often. */
+    private val pwFreq: Int = 2
 ) : View(ctx) {
 
     enum class Phase { ROLL, ROLLING, CHOOSE, MOVING, BUSY, TARGET, FLOOD, OVER }
@@ -714,7 +716,7 @@ class BoardView(
             message("Let's play!", Color.WHITE)
         }
         if (game.powerMode && game.tiles.isEmpty() && game.pos.all { r -> r.all { it == -1 } }) {
-            repeat(np) { game.spawnTile(rng) }
+            repeat(max(1, intArrayOf(1, 2, 4, 6, 8)[pwFreq.coerceIn(0, 4)] * np / 4)) { game.spawnTile(rng) }
         }
         startTurn(false)
     }
@@ -731,7 +733,7 @@ class BoardView(
                 shards(tp, 24); burstLines(tp, 0xFFB3E5FC.toInt(), cs * 1.6f); sound.play("shatter", 1f, 0.7f)
             }
             if (turnToast) { toastStart = now(); toastP = p }
-            if (game.powerMode && game.tiles.size < 5 * np / 4 && rng.nextInt(100) < 60) {
+            if (game.powerMode && game.tiles.size < max(1, intArrayOf(2, 3, 5, 7, 10)[pwFreq.coerceIn(0, 4)] * np / 4) && rng.nextInt(100) < intArrayOf(25, 40, 60, 80, 100)[pwFreq.coerceIn(0, 4)]) {
                 val before = game.tiles.keys.toSet()
                 if (game.spawnTile(rng)) {
                     game.tiles.keys.firstOrNull { it !in before }?.let { ti ->
@@ -1110,8 +1112,9 @@ class BoardView(
             }
             Pw.LIGHTNING -> {
                 sound.play("thunder"); flash(Color.WHITE, 260, 150)
-                if (res.blasted.isEmpty()) message("⚡ Lightning — nobody to strike", 0xFFB0BEC5.toInt())
-                res.blasted.forEachIndexed { i, v ->   // the bolts come down one after another
+                val struck = res.blasted + res.selfStruck
+                if (struck.isEmpty()) message("⚡ Lightning — nobody to strike", 0xFFB0BEC5.toInt())
+                struck.forEachIndexed { i, v ->   // the bolts come down one after another
                     val vp = posOf(v[0], v[2], v[1])
                     val dl = i * 280L
                     bolts += Bolt(vp.x, vp.y, now() + spd(dl) + 80)
@@ -1125,10 +1128,10 @@ class BoardView(
                     }
                     emote(v[0], pick("😵", "🤯", "😱"), 500 + dl)
                 }
-                if (res.blasted.size == 1) message("⚡ Lightning struck ${PNAMES[res.blasted[0][0]]}!", 0xFFFFF176.toInt())
-                else if (res.blasted.size > 1) message("⚡ ${res.blasted.size} lightning strikes!", 0xFFFFF176.toInt())
+                if (struck.size == 1) message(if (struck[0][0] == p) "⚡ ${PNAMES[p]} was struck by their own lightning!" else "⚡ Lightning struck ${PNAMES[struck[0][0]]}!", 0xFFFFF176.toInt())
+                else if (struck.size > 1) message("⚡ ${struck.size} lightning strikes!", 0xFFFFF176.toInt())
                 emote(p, pick("😈", "⚡", "😎"))
-                wait = max(wait, 1300L + res.blasted.size * 280L)
+                wait = max(wait, 1300L + struck.size * 280L)
             }
             Pw.BLIZZARD -> {
                 sound.play("freeze"); sound.play("whoosh", 0.7f, 0.8f); flash(0xFF81D4FA.toInt(), 600, 120)
