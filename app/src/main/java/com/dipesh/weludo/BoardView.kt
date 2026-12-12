@@ -2207,6 +2207,7 @@ class BoardView(
     }
 
     private fun drawTiles(c: Canvas, n: Long, pulse: Float) {
+        tileObjs.clear()
         if (!game.powerMode) return
         // warning squares: red = about to be blasted, green = protected safe square
         zones.removeAll { n > it.start + it.dur }
@@ -2241,8 +2242,7 @@ class BoardView(
             c.drawRoundRect(fp.x - cs * 0.46f, fp.y - cs * 0.46f, fp.x + cs * 0.46f, fp.y + cs * 0.46f, cs * 0.12f, cs * 0.12f, fill)
             stroke.color = PCOLORS[fr[0]]; stroke.strokeWidth = cs * 0.06f
             c.drawRoundRect(fp.x - cs * 0.46f, fp.y - cs * 0.46f, fp.x + cs * 0.46f, fp.y + cs * 0.46f, cs * 0.12f, cs * 0.12f, stroke)
-            drawFlame(c, fp.x - cs * 0.16f, fp.y + cs * 0.36f, cs * 0.2f, cs * 0.6f, n, ti)
-            drawFlame(c, fp.x + cs * 0.14f, fp.y + cs * 0.38f, cs * 0.24f, cs * (0.55f + 0.12f * fr[1]), n, ti + 5)
+            tileObjs += TO(fp.x, fp.y, fp.y + cs * 0.38f, 1, ti, fr[1])   // the flames are drawn with the pawns, in depth order
             if (!lowFx && vis.nextInt(14) == 0) parts += Particle(fp.x + (vis.nextFloat() - 0.5f) * cs * 0.6f, fp.y, 0f, -cs * (1f + vis.nextFloat()),
                 0xFFFFC107.toInt(), 0f, 0f, 0.6f, 0.6f, cs * 0.05f, PK.SPARK)
         }
@@ -2260,7 +2260,19 @@ class BoardView(
             c.drawOval(pt.x - cs * (0.3f + 0.3f * gp), pt.y + cs * 0.14f - cs * (0.15f + 0.15f * gp), pt.x + cs * (0.3f + 0.3f * gp), pt.y + cs * 0.14f + cs * (0.15f + 0.15f * gp), stroke)
             fill.color = 0x44000000
             c.drawOval(pt.x - cs * 0.26f, pt.y + cs * 0.06f, pt.x + cs * 0.26f, pt.y + cs * 0.24f, fill)
-            drawPowerObj(c, ty, pt.x, pt.y - cs * 0.02f, cs * 0.95f, n, ti)
+            tileObjs += TO(pt.x, pt.y, pt.y + cs * 0.16f, 0, ty, ti)   // the object itself is drawn with the pawns, in depth order
+        }
+        tileObjs.sortBy { it.ground }
+    }
+
+    /** Something standing on the board that must be layered with the pawns: kind 0 a power-up (a = type, b = square), kind 1 flames (a = square, b = strength). */
+    private class TO(val x: Float, val y: Float, val ground: Float, val kind: Int, val a: Int, val b: Int)
+    private val tileObjs = ArrayList<TO>()
+    private fun drawTileObj(c: Canvas, o: TO, n: Long) {
+        if (o.kind == 0) drawPowerObj(c, o.a, o.x, o.y - cs * 0.02f, cs * 0.95f, n, o.b)
+        else {
+            drawFlame(c, o.x - cs * 0.16f, o.y + cs * 0.36f, cs * 0.2f, cs * 0.6f, n, o.a)
+            drawFlame(c, o.x + cs * 0.14f, o.y + cs * 0.38f, cs * 0.24f, cs * (0.55f + 0.12f * o.b), n, o.a + 5)
         }
     }
 
@@ -2341,7 +2353,9 @@ class BoardView(
         }
         if (introStart != 0L && n - introStart > np * 220L + 1300L) introStart = 0L
         list.sortBy { it.ground }
+        var oi = 0   // whatever stands lower on the board is drawn later, so it is in front
         for (d in list) {
+            while (oi < tileObjs.size && tileObjs[oi].ground <= d.ground) drawTileObj(c, tileObjs[oi++], n)
             if (d.movable) {
                 stroke.color = Color.WHITE
                 stroke.strokeWidth = cs * 0.07f
@@ -2352,6 +2366,7 @@ class BoardView(
             drawPawn(c, d.x, d.ground, d.r, d.p, d.lift)
             drawStatus(c, d.x, d.ground - d.lift, d.r, d.p, d.t, n)
         }
+        while (oi < tileObjs.size) drawTileObj(c, tileObjs[oi++], n)
         if (phase == Phase.TARGET) launchTargets.forEachIndexed { i, v ->   // crosshairs on everything the launcher can hit
             val gp = posOf(v[0], v[2], v[1])
             val tx0 = gp.x; val ty0 = gp.y - r * 0.5f

@@ -31,7 +31,7 @@ class Sound(ctx: Context) {
     private val rnd = Random(7)
 
     init {
-        val dir = File(ctx.filesDir, "snd_v13").apply { mkdirs() }
+        val dir = File(ctx.filesDir, "snd_v14").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
@@ -42,6 +42,7 @@ class Sound(ctx: Context) {
             "tick" to ::tick, "gong" to ::gong, "out" to ::out, "die" to ::die, "launch" to ::launch, "shatter" to ::shatter, "thunder" to ::thunder, "boing" to ::boing, "splash" to ::splash, "wind" to ::wind, "slip" to ::slip
         )
         Thread {   // synthesize off the UI thread so the first launch is not delayed
+        try { ctx.filesDir.listFiles()?.forEach { if (it.isDirectory && it.name.startsWith("snd_v") && it.name != "snd_v14") it.deleteRecursively() } } catch (_: Exception) {}
         for ((name, gen) in gens) {
             val f = File(dir, "$name.wav")
             try {
@@ -69,15 +70,17 @@ class Sound(ctx: Context) {
         val s0 = (at * sr).toInt()
         val n = (dur * sr).toInt()
         var ph = 0.0
+        var ph2 = 0.0   // a second voice a few cents sharp gives the tone some warmth
         for (i in 0 until n) {
             val idx = s0 + i
             if (idx >= b.size) break
             val t = i.toDouble() / sr
             val f = f0 + (f1 - f0) * (i.toDouble() / n)
             ph += 2 * PI * f / sr
-            val attack = (i / (0.004 * sr)).coerceAtMost(1.0)
+            ph2 += 2 * PI * f * 1.004 / sr
+            val attack = (i / (0.006 * sr)).coerceAtMost(1.0)
             val env = attack * exp(-decay * t)
-            b[idx] += (amp * env * (sin(ph) + harm * sin(2 * ph) + harm * 0.5 * sin(3 * ph))).toFloat()
+            b[idx] += (amp * env * (0.78 * sin(ph) + 0.22 * sin(ph2) + harm * 0.8 * sin(2 * ph) + harm * 0.3 * sin(3 * ph))).toFloat()
         }
     }
 
@@ -89,7 +92,7 @@ class Sound(ctx: Context) {
             val idx = s0 + i
             if (idx >= b.size) break
             val t = i.toDouble() / sr
-            lp = lp * 0.76 + (rnd.nextDouble() * 2 - 1) * 0.24
+            lp = lp * 0.84 + (rnd.nextDouble() * 2 - 1) * 0.16   // softer, less hissy noise
             b[idx] += (amp * lp * exp(-decay * t)).toFloat()
         }
     }
@@ -421,16 +424,70 @@ class Sound(ctx: Context) {
         return b
     }
 
-    private fun writeWav(f: File, dry: FloatArray) {
-        // light room reverb on everything: a handful of early reflections
-        val taps = intArrayOf(1021, 1637, 2333, 3119, 4201, 5381)
-        val gains = floatArrayOf(0.20f, 0.16f, 0.12f, 0.09f, 0.06f, 0.04f)
-        val data = FloatArray(dry.size + 5400)
-        for (i in dry.indices) data[i] = dry[i]
-        for (k in taps.indices) { val d = taps[k]; val g = gains[k]; for (i in dry.indices) data[i + d] += dry[i] * g }
+    /**
+     * Mastering applied to every sound so they sit together: rumble and harsh highs are filtered off, a small room
+     * reverb gives them space, peaks are rounded instead of clipped, the ends are faded so nothing clicks, and all
+     * sounds are brought to a similar loudness.
+     */
+    private fun master(dry: FloatArray): FloatArray {
+        val n0 = dry.size
+        val short = n0 < sr * 0.3
+        val x = FloatArray(n0 + if (short) (sr * 0.2).toInt() else (sr * 0.55).toInt())
+        // tone: high-pass about 35 Hz, then two gentle low-passes about 7.5 kHz
+        var pin = 0f; var hp = 0f; var l1 = 0f; var l2 = 0f
+        for (i in 0 until n0) {
+            val v = dry[i]
+            hp = 0.995f * (hp + v - pin); pin = v
+            l1 += 0.66f * (hp - l1); l2 += 0.66f * (l1 - l2)
+            x[i] = l2
+        }
+        // room: four damped comb filters in parallel, then two all-pass filters
+        val wet = FloatArray(x.size)
+        val fb = if (short) 0.70f else 0.80f
+        for (d in intArrayOf(1557, 1617, 1491, 1422)) {
+            val line = FloatArray(d); var p = 0; var damp = 0f
+            for (i in x.indices) {
+                val o = line[p]
+                damp = o * 0.7f + damp * 0.3f
+                line[p] = x[i] + damp * fb
+                p++; if (p == d) p = 0
+                wet[i] += o * 0.25f
+            }
+        }
+        for (d in intArrayOf(556, 441)) {
+            val line = FloatArray(d); var p = 0
+            for (i in wet.indices) {
+                val o = line[p]; val inp = wet[i]
+                line[p] = inp + o * 0.5f
+                wet[i] = o - inp * 0.5f
+                p++; if (p == d) p = 0
+            }
+        }
+        val mix = if (short) 0.10f else 0.17f
         var peak = 0.0001f
-        for (v in data) peak = maxOf(peak, abs(v))
-        val gain = 0.85f / peak
+        for (i in x.indices) { x[i] += wet[i] * mix; peak = maxOf(peak, abs(x[i])) }
+        // round the peaks, then fade the ends
+        val drive = 1.3f; val norm = kotlin.math.tanh(drive.toDouble()).toFloat()
+        for (i in x.indices) x[i] = kotlin.math.tanh((x[i] / peak * drive).toDouble()).toFloat() / norm
+        val fin = (sr * 0.002).toInt(); val fout = (sr * 0.03).toInt()
+        for (i in 0 until minOf(fin, x.size)) x[i] *= i.toFloat() / fin
+        for (i in 0 until minOf(fout, x.size)) x[x.size - 1 - i] *= i.toFloat() / fout
+        // loudness: the loudest 50 ms of every sound ends up about equally strong
+        val win = (sr * 0.05).toInt().coerceAtMost(x.size)
+        var acc = 0.0; var best = 1e-9
+        for (i in x.indices) {
+            acc += x[i] * x[i]
+            if (i >= win) acc -= x[i - win] * x[i - win]
+            if (i >= win - 1) best = maxOf(best, acc / win)
+        }
+        val g = minOf(0.9f, (0.26 / kotlin.math.sqrt(best)).toFloat())
+        for (i in x.indices) x[i] *= g
+        return x
+    }
+
+    private fun writeWav(f: File, dry: FloatArray) {
+        val data = master(dry)
+        val gain = 1f
         val bb = ByteBuffer.allocate(44 + data.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         bb.put("RIFF".toByteArray()); bb.putInt(36 + data.size * 2); bb.put("WAVE".toByteArray())
         bb.put("fmt ".toByteArray()); bb.putInt(16); bb.putShort(1); bb.putShort(1)
