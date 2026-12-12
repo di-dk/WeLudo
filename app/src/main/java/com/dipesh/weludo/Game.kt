@@ -62,8 +62,14 @@ object Pw {
     const val MINE = 5
     const val ICE = 6
     const val LAUNCHER = 7
-    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯")
-    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher")
+    const val WARP = 8
+    const val LIGHTNING = 9
+    const val BLIZZARD = 10
+    const val HEART = 11
+    const val BONUS = 12
+    const val SWAP = 13
+    val ICON = arrayOf("🚀", "🛡️", "🎲", "🔥", "🧨", "💣", "🧊", "🎯", "🌟", "⚡", "❄️", "❤️", "🎁", "🔄")
+    val NAME = arrayOf("Rocket", "Shield", "Magic Dice", "Fire", "TNT", "Landmine", "Ice", "Rocket Launcher", "Star Warp", "Lightning", "Blizzard", "Rescue", "Extra Roll", "Swap")
     val INFO = arrayOf(
         "jumps 6 squares further",
         "can't be cut for 3 turns",
@@ -72,10 +78,16 @@ object Pw {
         "throws dynamite 2 squares each way; enemies there are blasted, you are safe",
         "blows up under your token and sends it back home",
         "freezes your token so it misses a turn",
-        "fire a rocket at any enemy token you choose; the recoil pushes your token back 2 squares"
+        "fire a rocket at any enemy token you choose; the recoil pushes your token back 2 squares",
+        "jumps ahead to the next star or start square",
+        "strikes the enemy token that is furthest along and sends it home",
+        "freezes every unshielded enemy token on the track for a turn",
+        "brings one of your tokens out of the yard onto your start square",
+        "roll the dice again",
+        "swaps places with the best-placed enemy token ahead of you"
     )
     /** spawn weights (equal for everyone; only the board position is random) */
-    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1)
+    val WEIGHT = intArrayOf(3, 2, 2, 2, 2, 3, 2, 1, 2, 1, 1, 2, 2, 1)
 }
 
 class MoveResult {
@@ -93,6 +105,11 @@ class MoveResult {
     var burnOwner = -1
     val ignited = ArrayList<Int>()         // track squares set ablaze by this move
     var launcher = false                   // picked up a rocket launcher: a target must be chosen
+    val frozenList = ArrayList<IntArray>() // [player, token, rel] frozen by a blizzard
+    var rescued = -1                       // own token brought out of the yard
+    var bonus = false                      // extra roll
+    var swapped: IntArray? = null          // [player, token, their old rel, their new rel]
+    var swapFrom = -1                      // own rel before the swap
 }
 
 object Mode {
@@ -103,7 +120,9 @@ object Mode {
     val NAME = arrayOf("Classic", "Quick", "5 Minutes", "Death Match")
 }
 
-class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Boolean, val powerMode: Boolean = false, val mode: Int = Mode.CLASSIC) {
+class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Boolean, val powerMode: Boolean = false, val mode: Int = Mode.CLASSIC,
+           /** Bit i set = power i may appear on the board. */
+           val pwMask: Int = -1) {
     /** Seats on the board (4 on the square board, 5–10 on the star boards). */
     val n = types.size
     /** Track length: 13 squares per seat. */
@@ -115,7 +134,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
 
     var timeLeft = 300_000L
 
-    fun fresh() = Game(types.copyOf(), safeStars, threeSixes, powerMode, mode)
+    fun fresh() = Game(types.copyOf(), safeStars, threeSixes, powerMode, mode, pwMask)
 
     fun label(): String = when {
         mode == Mode.CLASSIC -> if (powerMode) "Power mode" else "Classic"
@@ -241,6 +260,57 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 }
             }
             Pw.LAUNCHER -> res.launcher = true
+            Pw.WARP -> {
+                var k = 0
+                for (j in 1..13) {
+                    val r2 = pos[p][t] + j
+                    if (r2 > last) break
+                    val m = tix(p, r2) % 13
+                    if (m == 0 || m == 8) { k = j; break }
+                }
+                res.rocketSteps = k
+            }
+            Pw.LIGHTNING -> {
+                var best: IntArray? = null
+                for (q in 0 until n) {
+                    if (q == p || !active(q)) continue
+                    for (u in 0..3) {
+                        val r = pos[q][u]
+                        if (r in 0..last && shield[q][u] == 0 && !isSafe(tix(q, r)) && (best == null || r > best[2])) best = intArrayOf(q, u, r)
+                    }
+                }
+                best?.let { res.blasted += it; sendHome(it[0], it[1]) }
+            }
+            Pw.BLIZZARD -> for (q in 0 until n) {
+                if (q == p || !active(q)) continue
+                for (u in 0..3) {
+                    val r = pos[q][u]
+                    if (r in 0..last && shield[q][u] == 0) { frozen[q][u] = 2; res.frozenList += intArrayOf(q, u, r) }
+                }
+            }
+            Pw.HEART -> {
+                val u = (0..3).firstOrNull { pos[p][it] == Board.DEAD } ?: (0..3).firstOrNull { pos[p][it] == -1 }
+                if (u != null) { res.rescued = u; pos[p][u] = 0 } else res.bonus = true
+            }
+            Pw.BONUS -> res.bonus = true
+            Pw.SWAP -> {
+                var best: IntArray? = null
+                var bestMine = pos[p][t]
+                for (q in 0 until n) {
+                    if (q == p || !active(q)) continue
+                    for (u in 0..3) {
+                        val r = pos[q][u]
+                        if (r !in 0..last || shield[q][u] != 0) continue
+                        val mine = (tix(q, r) - 13 * p + L) % L      // where I would be, in my own lap
+                        val theirs = (ti - 13 * q + L) % L           // where they would be, in theirs
+                        if (mine <= last && theirs <= last && mine > bestMine) { bestMine = mine; best = intArrayOf(q, u, r, theirs) }
+                    }
+                }
+                best?.let {
+                    res.swapFrom = pos[p][t]; res.swapped = it
+                    pos[it[0]][it[1]] = it[3]; pos[p][t] = bestMine
+                }
+            }
             Pw.MINE -> {
                 if (shield[p][t] > 0) { shield[p][t] = 0; res.shieldBlocked = true }
                 else { res.selfHit = true; res.selfFrom = pos[p][t]; sendHome(p, t); deaths[p]++ }
@@ -298,10 +368,17 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         for (q in 0 until n) for (u in 0..3) { val r = pos[q][u]; if (r in 0..last) occupied += tix(q, r) }
         val free = (0 until L).filter { it % 13 != 0 && it % 13 != 8 && it !in occupied && it !in tiles && it !in fires }
         if (free.isEmpty()) return false
-        val total = Pw.WEIGHT.sum()
+        var total = 0
+        for (i in Pw.WEIGHT.indices) if ((pwMask and (1 shl i)) != 0) total += Pw.WEIGHT[i]
+        if (total == 0) return false
         var w = rng.nextInt(total)
-        var ty = 0
-        while (w >= Pw.WEIGHT[ty]) { w -= Pw.WEIGHT[ty]; ty++ }
+        var ty = -1
+        for (i in Pw.WEIGHT.indices) {
+            if ((pwMask and (1 shl i)) == 0) continue
+            if (w < Pw.WEIGHT[i]) { ty = i; break }
+            w -= Pw.WEIGHT[i]
+        }
+        if (ty < 0) return false
         tiles[free[rng.nextInt(free.size)]] = ty
         return true
     }
@@ -334,7 +411,8 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
         deaths.joinToString(","),
         mode.toString(),
         timeLeft.toString(),
-        fires.entries.joinToString(",") { "${it.key}:${it.value[0]}:${it.value[1]}" }
+        fires.entries.joinToString(",") { "${it.key}:${it.value[0]}:${it.value[1]}" },
+        pwMask.toString()
     ).joinToString("|")
 
     companion object {
@@ -350,7 +428,8 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 val types = f[0].split(",").map { PType.valueOf(it) }.toTypedArray()
                 if (types.size !in 4..10) return null
                 val power = f.size > 7 && f[7] == "1"
-                val g = Game(types, f[1] == "1", f[2] == "1", power, if (f.size > 15) f[14].toInt().coerceIn(0, 3) else Mode.CLASSIC)
+                val g = Game(types, f[1] == "1", f[2] == "1", power, if (f.size > 15) f[14].toInt().coerceIn(0, 3) else Mode.CLASSIC,
+                    if (f.size > 17) f[17].toInt() else -1)
                 if (f.size > 15) g.timeLeft = f[15].toLong()
                 if (f.size > 16) f[16].split(",").filter { it.isNotEmpty() }.forEach { val q = it.split(":"); g.fires[q[0].toInt()] = intArrayOf(q[1].toInt(), q[2].toInt()) }
                 g.current = f[3].toInt()
@@ -426,6 +505,12 @@ object Bot {
                     Pw.MAGIC -> s += 20.0
                     Pw.FIRE -> s += if (g.fireTarget(p, ti) != null) 50.0 else 5.0
                     Pw.TNT -> s += 25.0
+                    Pw.WARP -> s += 20.0
+                    Pw.LIGHTNING -> s += 40.0
+                    Pw.BLIZZARD -> s += 25.0
+                    Pw.HEART -> s += 30.0
+                    Pw.BONUS -> s += 25.0
+                    Pw.SWAP -> s += 30.0
                     Pw.LAUNCHER -> s += if (g.launchTargets(p).isNotEmpty()) 45.0 else 3.0
                     Pw.MINE -> s -= if (shielded) 5.0 else 40.0 + to * 0.8
                     Pw.ICE -> s -= if (shielded) 2.0 else 15.0

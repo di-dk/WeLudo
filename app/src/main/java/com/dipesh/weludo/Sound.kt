@@ -31,7 +31,7 @@ class Sound(ctx: Context) {
     private val rnd = Random(7)
 
     init {
-        val dir = File(ctx.filesDir, "snd_v10").apply { mkdirs() }
+        val dir = File(ctx.filesDir, "snd_v11").apply { mkdirs() }
         val gens: Map<String, () -> FloatArray> = mapOf(
             "dice" to ::dice, "step" to ::step, "enter" to ::enter, "capture" to ::capture,
             "home" to ::home, "six" to ::six, "win" to ::win, "bust" to ::bust,
@@ -39,7 +39,7 @@ class Sound(ctx: Context) {
             "fire" to ::fire, "power" to ::power, "freeze" to ::freeze, "rocket" to ::rocket, "shield" to ::shieldSnd,
             "collect" to ::collect, "whoosh" to ::whoosh, "fuse" to ::fuse, "start" to ::startJingle,
             "pop" to ::pop, "slash" to ::slash, "firework" to ::firework, "drop" to ::drop,
-            "tick" to ::tick, "gong" to ::gong, "out" to ::out, "die" to ::die, "launch" to ::launch, "shatter" to ::shatter
+            "tick" to ::tick, "gong" to ::gong, "out" to ::out, "die" to ::die, "launch" to ::launch, "shatter" to ::shatter, "thunder" to ::thunder
         )
         Thread {   // synthesize off the UI thread so the first launch is not delayed
         for ((name, gen) in gens) {
@@ -339,6 +339,17 @@ class Sound(ctx: Context) {
         val b = buf(0.6)
         var t = 0.0
         while (t < 0.3) { addTone(b, t, 0.2, 2200.0 + rnd.nextDouble() * 2600, 1800.0, 0.25, 22.0); addNoise(b, t, 0.015, 0.5, 300.0); t += 0.012 + rnd.nextDouble() * 0.03 }
+        return b
+    }
+
+    private fun thunder(): FloatArray {
+        val b = buf(1.6)
+        addNoise(b, 0.0, 0.08, 1.0, 40.0)                       // crack
+        addTone(b, 0.0, 0.1, 3000.0, 400.0, 0.5, 30.0)
+        addNoise(b, 0.05, 1.4, 0.8, 2.6)                        // rolling rumble
+        addTone(b, 0.05, 1.3, 70.0, 38.0, 0.9, 2.2, 0.7)
+        var t = 0.2
+        while (t < 1.1) { addNoise(b, t, 0.12, 0.4 * (1.2 - t), 14.0); t += 0.1 + rnd.nextDouble() * 0.15 }
         return b
     }
 

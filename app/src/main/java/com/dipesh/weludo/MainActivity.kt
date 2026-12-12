@@ -57,6 +57,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var emotesOn = true
     private var turnToast = false
     private var powerAll = false
+    private var pwMask = -1   // which power-ups may appear (bit per power)
 
     private val avatarViews = arrayOfNulls<AvatarView>(10)
     private var updateInfo: Updater.Info? = null
@@ -74,7 +75,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         music = Music(this)
         music.enabled = musicOn
         music.start()
-        Thread { for (p in 0..3) Art.pawn(p) }.start()   // warm up 3D pawn sprites off the UI thread
+        Thread { for (p in 0..3) Art.pawn(p); Art.warm() }.start()   // warm up 3D pawn sprites off the UI thread
         sound.enabled = soundOn
         sensors = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         showMenu()
@@ -99,6 +100,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         turnToast = prefs.getBoolean("turnToast", false)
         for (i in 0..9) Palette.custom[i] = prefs.getString("name_$i", null)
         powerAll = prefs.getBoolean("powerAll", false)
+        pwMask = prefs.getInt("pwMask", -1)
         seats = prefs.getInt("seats", 4).coerceIn(4, 10)
     }
 
@@ -245,6 +247,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         left.addView(button(pwLabel(), 0xFF4A4790.toInt(), 13f) { v ->
             powerAll = !powerAll; prefs.edit().putBoolean("powerAll", powerAll).apply(); v.text = pwLabel()
         }, lp(8))
+        val pwOn = Pw.NAME.indices.count { (pwMask and (1 shl it)) != 0 }
+        left.addView(button("🧩  Choose power-ups  ($pwOn of ${Pw.NAME.size} on)", 0xFF4A4790.toInt(), 13f) { showPowers() }, lp(8))
         if (first == null) first = classic
 
         // players card
@@ -384,6 +388,25 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     }
 
     // ---------- avatars ----------
+    /** Tick which power-ups may appear on the board in the next game. */
+    private fun showPowers() {
+        val cnt = Pw.NAME.size
+        val items = Array<CharSequence>(cnt) { "${Pw.ICON[it]}  ${Pw.NAME[it]} — ${Pw.INFO[it]}" }
+        val checked = BooleanArray(cnt) { (pwMask and (1 shl it)) != 0 }
+        fun store(m: Int) { pwMask = m; prefs.edit().putInt("pwMask", m).apply(); showMenu() }
+        dialog = AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Power-ups in play")
+            .setMultiChoiceItems(items, checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Save") { _, _ ->
+                var m = 0
+                for (i in 0 until cnt) if (checked[i]) m = m or (1 shl i)
+                store(m)
+            }
+            .setNeutralButton("All on") { _, _ -> store(-1) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun editName(p: Int) {
         val input = android.widget.EditText(this).apply {
             setText(Palette.custom[p] ?: "")
@@ -592,7 +615,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         if (types.take(seats).count { it != PType.OFF } < 2) {
             Toast.makeText(this, "Pick at least 2 players", Toast.LENGTH_SHORT).show(); return
         }
-        startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, power, mode))
+        startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, power, mode, pwMask))
     }
 
     private fun startGame(g: Game) {

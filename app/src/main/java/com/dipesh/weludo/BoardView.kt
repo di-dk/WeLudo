@@ -249,7 +249,8 @@ class BoardView(
     private val fxPath = Path()
     private class LineBurst(val x: Float, val y: Float, val start: Long, val color: Int, val radius: Float)
     private val lineBursts = ArrayList<LineBurst>()
-    private val powerCols = intArrayOf(0xFFFF9800.toInt(), 0xFF4DD0E1.toInt(), 0xFFFFD54F.toInt(), 0xFFFF5722.toInt(), 0xFFFF7043.toInt(), 0xFFFF1744.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5252.toInt())
+    private val powerCols = intArrayOf(0xFFFF9800.toInt(), 0xFF4DD0E1.toInt(), 0xFFFFD54F.toInt(), 0xFFFF5722.toInt(), 0xFFFF7043.toInt(), 0xFFFF1744.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5252.toInt(),
+        0xFFFFD54F.toInt(), 0xFFFFF176.toInt(), 0xFF81D4FA.toInt(), 0xFFFF5C8D.toInt(), 0xFFFF5252.toInt(), 0xFF69F0AE.toInt())
     private fun burstLines(at: PointF, color: Int, radius: Float, delay: Long = 0) { lineBursts += LineBurst(at.x, at.y, now() + delay, color, radius) }
     private val flameCols = intArrayOf(0xFFE64A19.toInt(), 0xFFFF9800.toInt(), 0xFFFFEB3B.toInt(), 0xFFFFFFFF.toInt())
 
@@ -261,21 +262,14 @@ class BoardView(
 
     /** A flickering layered flame standing on baseY (w = half width). */
     private fun drawFlame(c: Canvas, x: Float, baseY: Float, w: Float, h: Float, n: Long, seed: Int) {
-        fill.shader = null
+        val fr = Art.flames()
+        val idx = ((n / 60 + abs(seed) * 5) % fr.size).toInt()
         spr(c, Art.fxSprite(1), x, baseY - h * 0.4f, h * 0.8f, 120, true)   // warm light around the flame
-        for (i in 0..3) {
-            val k = 1f - i * 0.22f
-            val fl = sin(n / (70.0 + i * 13) + seed + i * 1.7).toFloat()
-            val hh = h * k * (1f + 0.12f * fl); val ww = w * k
-            val tipX = x + w * 0.12f * fl * k
-            val by0 = baseY - h * 0.04f * i
-            fxPath.reset()
-            fxPath.moveTo(tipX, by0 - hh)
-            fxPath.cubicTo(x + ww * 0.95f, by0 - hh * 0.45f, x + ww * 0.8f, by0, x, by0)
-            fxPath.cubicTo(x - ww * 0.8f, by0, x - ww * 0.95f, by0 - hh * 0.45f, tipX, by0 - hh)
-            fill.color = flameCols[i]
-            c.drawPath(fxPath, fill)
-        }
+        tmpR.set(x - w * 1.55f, baseY - h * 1.12f, x + w * 1.55f, baseY + h * 0.06f)
+        c.drawBitmap(fr[idx], null, tmpR, sprPaint)
+        addPaint.alpha = 110
+        c.drawBitmap(fr[idx], null, tmpR, addPaint)   // second pass adds glow so the core burns bright
+        addPaint.alpha = 255
     }
 
     /** An animated 3D power object whose base rests near (x, y); s is its height. */
@@ -284,8 +278,10 @@ class BoardView(
         val t = n / 1000.0 + seed * 0.7
         when (ty) {
             Pw.FIRE -> {
-                fill.color = 0x55FF9800; c.drawCircle(x, y - s * 0.3f, s * 0.55f, fill)
-                drawFlame(c, x, y + s * 0.15f, s * 0.36f, s * 1.0f, n, seed)
+                // glowing coals with a living flame on top
+                fill.color = 0xFF2B1B17.toInt(); c.drawOval(x - s * 0.42f, y - s * 0.02f, x + s * 0.42f, y + s * 0.22f, fill)
+                spr(c, Art.fxSprite(2), x, y + s * 0.1f, s * 0.42f, (170 + 70 * sin(n / 180.0)).toInt(), true)
+                drawFlame(c, x, y + s * 0.14f, s * 0.36f, s * 1.0f, n, seed)
             }
             Pw.MAGIC -> {
                 val rot = M3.mul(M3.tilt(), M3.mul(M3.ry(t * 2.2), M3.rx(t * 1.3)))
@@ -296,11 +292,11 @@ class BoardView(
                 }
             }
             else -> {
-                val spin = if (ty == Pw.SHIELD || ty == Pw.ICE) cos(t * 2.0).toFloat() else 1f
+                val spin = if (ty == Pw.SHIELD || ty == Pw.ICE || ty == Pw.WARP || ty == Pw.BLIZZARD || ty == Pw.SWAP) cos(t * 2.0).toFloat() else 1f
                 val sx = if (abs(spin) < 0.12f) (if (spin < 0f) -0.12f else 0.12f) else spin
                 val tilt = when (ty) {
                     Pw.ROCKET -> 12f + sin(t * 3).toFloat() * 6f
-                    Pw.TNT, Pw.MINE -> sin(t * 2.5).toFloat() * 7f
+                    Pw.TNT, Pw.MINE, Pw.LIGHTNING, Pw.BONUS, Pw.HEART, Pw.LAUNCHER -> sin(t * 2.5).toFloat() * 7f
                     else -> 0f
                 }
                 c.save()
@@ -439,6 +435,8 @@ class BoardView(
     }
 
     private class Blast(val x: Float, val y: Float, val start: Long, val power: Float)
+    private class Bolt(val x: Float, val y: Float, val start: Long)
+    private val bolts = ArrayList<Bolt>()
     private val blasts = ArrayList<Blast>()
     private class Zone(val x: Float, val y: Float, val start: Long, val dur: Long, val safe: Boolean)
     private val zones = ArrayList<Zone>()
@@ -850,11 +848,11 @@ class BoardView(
 
         if (res.tile >= 0) { powerPop(res.tile, landPt); sound.play("collect", 1f, 0.7f); burstLines(landPt, powerCols[res.tile], cs * 2.8f); burstLines(landPt, Color.WHITE, cs * 1.8f, 120) }
         when (res.tile) {
-            Pw.ROCKET -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until game.finish) {
+            Pw.ROCKET, Pw.WARP -> if (res.rocketSteps > 0 && game.pos[p][t] in 0 until game.finish) {
                 val cur = game.pos[p][t]
                 sound.play("rocket")
                 debris(landPt, 12); sunRays(landPt, 0xFFFF9800.toInt(), 700, cs * 2.4f)
-                message("🚀 Rocket! +${res.rocketSteps}", PCOLORS[p])
+                message(if (res.tile == Pw.WARP) "🌟 Star Warp! +${res.rocketSteps}" else "🚀 Rocket! +${res.rocketSteps}", PCOLORS[p])
                 emote(p, pick("🤩", "😆", "🥳"))
                 rings += Ring(landPt.x, landPt.y, now(), 450, 0xFFFFAB40.toInt(), cs * 2f)
                 flash(0xFFFF9800.toInt(), 250, 60)
@@ -866,7 +864,7 @@ class BoardView(
                 val delay = if (res.captured.isNotEmpty()) 650L else 350L
                 after(delay) {
                     phase = Phase.MOVING
-                    hop = Hop(p, t, pts, now(), spd(75), true)
+                    hop = Hop(p, t, pts, now(), spd(75), res.tile == Pw.ROCKET)
                     after(75L * (pts.size - 1) + 60) {
                         val end = pts.last(); rings += Ring(end.x, end.y, now(), 400, Color.WHITE, cs * 1.5f); puff(end, 8)
                         finishMove(p, t, res.rocketSteps, acc)
@@ -956,6 +954,77 @@ class BoardView(
                 }
                 wait = max(wait, 1800)
             }
+            Pw.LIGHTNING -> {
+                sound.play("thunder"); flash(Color.WHITE, 260, 150)
+                if (res.blasted.isEmpty()) message("⚡ Lightning — nobody to strike", 0xFFB0BEC5.toInt())
+                for (v in res.blasted) {
+                    val vp = posOf(v[0], v[2], v[1])
+                    bolts += Bolt(vp.x, vp.y, now() + 80)
+                    flyHome(v[0], v[1], vp, spd(330))
+                    after(250) {
+                        explosion(vp, 0.9f); shake(cs * 0.35f); flash(0xFFFFF59D.toInt(), 300, 120); debris(vp, 12)
+                        decals += Decal(vp.x, vp.y, now(), 4000, cs * 0.8f, 0xFF3E2723.toInt())
+                        burstLines(vp, 0xFFFFF59D.toInt(), cs * 2.6f)
+                        popups += Popup(vp.x, vp.y - cs, now(), "⚡ +1", 0xFFFFF176.toInt())
+                    }
+                    message("⚡ Lightning struck ${PNAMES[v[0]]}!", 0xFFFFF176.toInt())
+                    emote(v[0], pick("😵", "🤯", "😱"), 500)
+                }
+                emote(p, pick("😈", "⚡", "😎"))
+                wait = max(wait, 1300)
+            }
+            Pw.BLIZZARD -> {
+                sound.play("freeze"); sound.play("whoosh", 0.7f, 0.8f); flash(0xFF81D4FA.toInt(), 600, 120)
+                repeat(fx(80)) {   // snow sweeps across the whole board
+                    val life = 1.2f + vis.nextFloat() * 1.0f
+                    parts += Particle(bx + vis.nextFloat() * bs, by + vis.nextFloat() * bs * 0.7f - cs, cs * (1f + vis.nextFloat() * 2f),
+                        cs * (1.5f + vis.nextFloat() * 2f), Color.WHITE, 0f, 0f, life, life, cs * (0.06f + vis.nextFloat() * 0.07f), PK.SMOKE)
+                }
+                res.frozenList.forEachIndexed { i, v ->
+                    val vp = posOf(v[0], v[2], v[1])
+                    auras += Aura(v[0], v[1], 3, now() + i * 60L, 520)
+                    after(i * 60L) { shards(vp, 10); rings += Ring(vp.x, vp.y, now(), 450, 0xFF81D4FA.toInt(), cs * 1.4f) }
+                }
+                for (q in res.frozenList.map { it[0] }.distinct()) emote(q, "🥶", 400)
+                message(if (res.frozenList.isEmpty()) "❄️ Blizzard — nobody on the track" else "❄️ Blizzard! ${res.frozenList.size} frozen", 0xFF81D4FA.toInt())
+                emote(p, pick("😈", "😎", "❄️"))
+                wait = max(wait, 1300)
+            }
+            Pw.HEART -> {
+                sound.play("power")
+                if (res.rescued >= 0) {
+                    val sp = posOf(p, 0, res.rescued)
+                    flies += Fly(p, res.rescued, yardSlot(p, res.rescued), sp, now(), spd(650))
+                    after(650) { rings += Ring(sp.x, sp.y, now(), 500, 0xFFFF5C8D.toInt(), cs * 1.8f); sparkle(sp, 0xFFFF8A80.toInt(), 18); sound.play("enter") }
+                    sunRays(landPt, 0xFFFF5C8D.toInt(), 900, cs * 2.6f); sparkle(landPt, 0xFFFF8A80.toInt(), 20)
+                    message("❤️ Rescue! A token joins the track", 0xFFFF5C8D.toInt())
+                    emote(p, pick("🥰", "😍", "🙌"))
+                    wait = max(wait, 1100)
+                } else message("❤️ Nobody to rescue — roll again", 0xFFFF5C8D.toInt())
+            }
+            Pw.BONUS -> {
+                sound.play("power"); sunRays(landPt, 0xFFFFD54F.toInt(), 900, cs * 2.6f); sparkle(landPt, 0xFFFFD54F.toInt(), 24)
+                message("🎁 Extra roll!", 0xFFFFD54F.toInt()); emote(p, pick("🤩", "😁", "🥳"))
+                wait = max(wait, 800)
+            }
+            Pw.SWAP -> {
+                val sw = res.swapped
+                if (sw == null) { message("🔄 Swap — nobody ahead of you", 0xFFB0BEC5.toInt()); emote(p, pick("😅", "🙃")) }
+                else {
+                    val theirOld = posOf(sw[0], sw[2], sw[1])
+                    sound.play("whoosh"); sound.play("power", 1.2f, 0.7f); flash(0xFF69F0AE.toInt(), 300, 70)
+                    flies += Fly(p, t, landPt, theirOld, now(), spd(650))
+                    flies += Fly(sw[0], sw[1], theirOld, landPt, now(), spd(650))
+                    rings += Ring(landPt.x, landPt.y, now(), 600, 0xFF69F0AE.toInt(), cs * 2f)
+                    rings += Ring(theirOld.x, theirOld.y, now(), 600, 0xFF69F0AE.toInt(), cs * 2f)
+                    burstLines(theirOld, 0xFF69F0AE.toInt(), cs * 2.2f)
+                    projs += Proj(landPt, theirOld, now(), 400, 0xFF69F0AE.toInt(), false)
+                    projs += Proj(theirOld, landPt, now(), 400, 0xFF69F0AE.toInt(), false)
+                    message("🔄 ${PNAMES[p]} swapped with ${PNAMES[sw[0]]}!", 0xFF69F0AE.toInt())
+                    emote(p, pick("😏", "😎", "🤭")); emote(sw[0], pick("😤", "😡", "😮"), 400)
+                    wait = max(wait, 1200)
+                }
+            }
             Pw.LAUNCHER -> {
                 val targets = game.launchTargets(p)
                 if (targets.isEmpty()) {
@@ -1028,7 +1097,7 @@ class BoardView(
     /** Everything after a move's own effects: home, finishing, knock-outs, game over, bonus roll, next turn. */
     private fun conclude(p: Int, t: Int, res: MoveResult, acc: Acc, waitIn: Long) {
         var wait = waitIn
-        acc.hit = acc.hit || res.captured.isNotEmpty() || res.blasted.isNotEmpty()
+        acc.hit = acc.hit || res.captured.isNotEmpty() || res.blasted.isNotEmpty() || res.bonus
         acc.home = acc.home || res.reachedHome
         if (res.reachedHome) {
             sound.play("home")
@@ -1130,6 +1199,27 @@ class BoardView(
                 spr(c, Art.fxSprite(kind), lx, ly, rr, (255 * (1f - t) * (1f - t)).toInt(), true)
             }
             if (t < 0.4f) spr(c, Art.fxSprite(0), bl.x, bl.y, base * 3.2f * (0.3f + t / 0.4f), (255 * (1f - t / 0.4f)).toInt(), true)
+        }
+        // lightning bolts: a jagged streak from the sky that re-forks a few times, with a bright strike point
+        bolts.removeAll { n > it.start + 450 }
+        for (bo in bolts) {
+            val el = n - bo.start
+            if (el < 0) continue
+            val f = el / 450f
+            if ((el / 45) % 3 == 2L) continue   // flicker
+            val jr = java.util.Random(bo.start + el / 90)
+            val y0 = by - cs
+            fxPath.reset(); fxPath.moveTo(bo.x + (jr.nextFloat() - 0.5f) * cs * 3f, y0)
+            val segs = 9
+            for (i in 1..segs) {
+                val jx = if (i == segs) 0f else (jr.nextFloat() - 0.5f) * cs * 1.8f
+                fxPath.lineTo(bo.x + jx, y0 + (bo.y - y0) * i / segs)
+            }
+            stroke.color = withAlpha(0xFFFFF59D.toInt(), (230 * (1f - f)).toInt()); stroke.strokeWidth = cs * 0.34f
+            c.drawPath(fxPath, stroke)
+            stroke.color = withAlpha(Color.WHITE, (255 * (1f - f * 0.5f)).toInt()); stroke.strokeWidth = cs * 0.12f
+            c.drawPath(fxPath, stroke)
+            spr(c, Art.fxSprite(0), bo.x, bo.y, cs * 2.4f * (1f - f * 0.5f), (255 * (1f - f)).toInt(), true)
         }
         // launcher missiles
         missiles.removeAll { n > it.start + it.dur }

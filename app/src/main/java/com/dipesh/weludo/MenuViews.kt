@@ -152,19 +152,19 @@ class MenuHeaderView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val t = SystemClock.uptimeMillis() / 1000.0
-        val ts = min(h * 0.42f, w * 0.2f)
+        val ts = min(h * 0.40f, w * 0.15f)
         text.textSize = ts; stroke.textSize = ts; stroke.strokeWidth = ts * 0.12f
-        val word = "LUDO"
+        val word = "WeLudo"
         val spacing = ts * 0.78f
-        val startX = w / 2 - spacing * 1.5f
-        for (i in 0..3) {
+        val startX = w / 2 - spacing * 2.5f
+        for (i in 0..5) {
             val bounce = abs(sin(t * 2.6 - i * 0.55)).toFloat() * ts * 0.12f
             val x = startX + i * spacing
             val y = h * 0.5f - bounce
             stroke.color = 0x66000000; c.drawText(word[i].toString(), x, y + ts * 0.06f, stroke)
             stroke.color = Color.WHITE; c.drawText(word[i].toString(), x, y, stroke)
             text.color = Color.WHITE
-            text.shader = LinearGradient(0f, y - ts * 0.8f, 0f, y, lighten(PCOLORS[i], 0.35f), PCOLORS[i], Shader.TileMode.CLAMP)
+            text.shader = LinearGradient(0f, y - ts * 0.8f, 0f, y, lighten(PCOLORS[i % 4], 0.35f), PCOLORS[i % 4], Shader.TileMode.CLAMP)
             c.drawText(word[i].toString(), x, y, text)
             text.shader = null
         }
@@ -172,7 +172,7 @@ class MenuHeaderView(ctx: Context) : View(ctx) {
         val dh = min(h * 0.16f, w * 0.07f)
         val face = ((t / 1.6).toInt() % 6) + 1
         val R = M3.mul(M3.axis(axis, t * 1.7), M3.tilt())
-        Art.drawDice3D(c, w / 2 + spacing * 2.35f, h * 0.22f + sin(t * 2).toFloat() * dh * 0.2f, dh, R, face % 4, 0f)
+        Art.drawDice3D(c, w / 2 + spacing * 3.45f, h * 0.22f + sin(t * 2).toFloat() * dh * 0.2f, dh, R, face % 4, 0f)
         // pawns
         val pr = min(h * 0.1f, w * 0.045f)
         for (i in 0..3) {
@@ -181,7 +181,7 @@ class MenuHeaderView(ctx: Context) : View(ctx) {
             Art.drawPawn(c, x, h * 0.93f, pr, i, lift, pr * 3f)
         }
         text.textSize = min(h * 0.09f, w * 0.04f); text.color = 0xCCFFFFFF.toInt()
-        c.drawText("WeLudo · fair dice · power mode", w / 2, h * 0.66f, text)
+        c.drawText("fair dice · power-ups · 2 to 10 players", w / 2, h * 0.66f, text)
         postInvalidateOnAnimation()
     }
 }

@@ -12,6 +12,7 @@ import android.graphics.Shader
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -364,6 +365,8 @@ object Art {
 
     /** Shaded object for a power-up (rocket, shield, TNT, mine, ice crystal), painted once and cached. */
     fun powerSprite(type: Int, sizePx: Int): Bitmap {
+        if (type == Pw.SHIELD) return shieldObj()   // lit 3D reliefs, one size each
+        if (type == Pw.ICE) return crystal()
         val S = ((max(32, sizePx) + 15) / 16) * 16
         val key = type * 10000 + S
         powerCache[key]?.let { return it }
@@ -454,6 +457,73 @@ object Art {
                 fill.color = 0xCCFFFFFF.toInt(); c.drawOval(82f, 45f, 90f, 49f, fill)
                 c.restore()
             }
+            Pw.WARP -> {
+                P.reset()
+                for (i in 0 until 10) {
+                    val rr = if (i % 2 == 0) 44.0 else 19.0
+                    val a = -PI / 2 + i * PI / 5
+                    val px = 50f + (cos(a) * rr).toFloat(); val py = 52f + (sin(a) * rr).toFloat()
+                    if (i == 0) P.moveTo(px, py) else P.lineTo(px, py)
+                }
+                P.close()
+                fill.color = 0xFFB26A00.toInt(); c.save(); c.translate(0f, 3f); c.drawPath(P, fill); c.restore()
+                grad(20f, 8f, 80f, 96f, 0xFFFFF9C4.toInt(), 0xFFFFC107.toInt(), 0xFFFF8F00.toInt()); c.drawPath(P, fill)
+                fill.shader = null
+                stroke.color = Color.WHITE; stroke.strokeWidth = 3.5f; stroke.strokeJoin = Paint.Join.ROUND; c.drawPath(P, stroke)
+                fill.color = 0xAAFFFFFF.toInt(); c.drawOval(36f, 30f, 50f, 42f, fill)
+            }
+            Pw.LIGHTNING -> {
+                P.reset(); P.moveTo(60f, 3f); P.lineTo(22f, 54f); P.lineTo(46f, 54f); P.lineTo(36f, 97f); P.lineTo(80f, 40f); P.lineTo(55f, 40f); P.lineTo(68f, 3f); P.close()
+                fill.color = 0xFFB26A00.toInt(); c.save(); c.translate(2f, 3f); c.drawPath(P, fill); c.restore()
+                grad(0f, 3f, 0f, 97f, 0xFFFFFDE7.toInt(), 0xFFFFEB3B.toInt(), 0xFFFF8F00.toInt()); c.drawPath(P, fill)
+                fill.shader = null
+                stroke.color = Color.WHITE; stroke.strokeWidth = 3f; stroke.strokeJoin = Paint.Join.ROUND; c.drawPath(P, stroke)
+            }
+            Pw.BLIZZARD -> {
+                val flake = snowflake()
+                fill.style = Paint.Style.FILL
+                fill.color = 0xFF01579B.toInt(); c.drawCircle(50f, 53f, 44f, fill)
+                fill.color = Color.WHITE
+                fill.shader = RadialGradient(40f, 38f, 60f, 0xFFB3E5FC.toInt(), 0xFF0288D1.toInt(), Shader.TileMode.CLAMP)
+                c.drawCircle(50f, 50f, 44f, fill); fill.shader = null
+                stroke.color = Color.WHITE; stroke.strokeWidth = 3.5f; c.drawCircle(50f, 50f, 44f, stroke)
+                c.drawBitmap(flake, null, RectF(14f, 14f, 86f, 86f), bmp)
+            }
+            Pw.HEART -> {
+                P.reset(); P.moveTo(50f, 90f)
+                P.cubicTo(8f, 60f, 6f, 26f, 29f, 17f); P.cubicTo(41f, 13f, 50f, 22f, 50f, 30f)
+                P.cubicTo(50f, 22f, 59f, 13f, 71f, 17f); P.cubicTo(94f, 26f, 92f, 60f, 50f, 90f); P.close()
+                fill.color = 0xFF7F0000.toInt(); c.save(); c.translate(0f, 3f); c.drawPath(P, fill); c.restore()
+                grad(10f, 14f, 90f, 90f, 0xFFFF8A80.toInt(), 0xFFE53935.toInt(), 0xFFB71C1C.toInt()); c.drawPath(P, fill)
+                fill.shader = null
+                stroke.color = Color.WHITE; stroke.strokeWidth = 3.5f; stroke.strokeJoin = Paint.Join.ROUND; c.drawPath(P, stroke)
+                fill.color = 0xAAFFFFFF.toInt(); c.drawOval(22f, 24f, 38f, 38f, fill)
+            }
+            Pw.BONUS -> {
+                grad(16f, 0f, 84f, 0f, 0xFFFF8A80.toInt(), 0xFFE53935.toInt(), 0xFFB71C1C.toInt()); c.drawRoundRect(16f, 44f, 84f, 94f, 5f, 5f, fill)
+                grad(12f, 0f, 88f, 0f, 0xFFFFAB91.toInt(), 0xFFF4511E.toInt(), 0xFFBF360C.toInt()); c.drawRoundRect(11f, 30f, 89f, 48f, 5f, 5f, fill)
+                grad(42f, 0f, 58f, 0f, 0xFFFFF59D.toInt(), 0xFFFFC107.toInt()); c.drawRect(43f, 30f, 57f, 94f, fill)
+                fill.shader = null
+                fill.color = 0xFFFFC107.toInt(); c.drawOval(27f, 10f, 50f, 31f, fill); c.drawOval(50f, 10f, 73f, 31f, fill)
+                fill.color = 0xFFFF8F00.toInt(); c.drawOval(34f, 16f, 46f, 27f, fill); c.drawOval(54f, 16f, 66f, 27f, fill)
+                fill.color = 0xFFFFE082.toInt(); c.drawCircle(50f, 28f, 6f, fill)
+                fill.color = 0x44FFFFFF; c.drawRoundRect(20f, 48f, 40f, 90f, 3f, 3f, fill)
+            }
+            Pw.SWAP -> {
+                fill.color = 0xFF00602A.toInt(); c.drawCircle(50f, 53f, 44f, fill)
+                fill.color = Color.WHITE
+                fill.shader = RadialGradient(40f, 38f, 60f, 0xFF9CFFCB.toInt(), 0xFF00B84D.toInt(), Shader.TileMode.CLAMP)
+                c.drawCircle(50f, 50f, 44f, fill); fill.shader = null
+                stroke.color = Color.WHITE; stroke.strokeWidth = 3.5f; c.drawCircle(50f, 50f, 44f, stroke)
+                stroke.strokeWidth = 8f; stroke.strokeCap = Paint.Cap.ROUND
+                fill.color = Color.WHITE
+                for (i in 0..1) {
+                    c.save(); c.rotate(i * 180f, 50f, 50f)
+                    c.drawArc(RectF(26f, 26f, 74f, 74f), 200f, 118f, false, stroke)
+                    P.reset(); P.moveTo(77f, 49f); P.lineTo(79f, 32f); P.lineTo(62f, 43f); P.close(); c.drawPath(P, fill)
+                    c.restore()
+                }
+            }
             else -> {   // ice crystal
                 val px = floatArrayOf(50f, 80f, 80f, 50f, 20f, 20f)
                 val py = floatArrayOf(4f, 30f, 70f, 96f, 70f, 30f)
@@ -501,74 +571,220 @@ object Art {
         return b
     }
 
+    // ---------- per-pixel 3D rendering (same idea as the pawns: computed once, then reused) ----------
+
+    /**
+     * Renders a lit 3D relief from a height field. [shape] gets x, y in -1..1 and fills
+     * out = [height, r, g, b, alpha, shine]; it returns false outside the object.
+     * Surface normals come from the height differences, then the surface is lit from the top-left
+     * with a specular highlight, so flat planes look like cut facets and curved ones look rounded.
+     */
+    private fun relief(S: Int, shape: (Float, Float, FloatArray) -> Boolean): Bitmap {
+        val h = FloatArray(S * S); val inside = BooleanArray(S * S)
+        val col = FloatArray(S * S * 5)
+        val o = FloatArray(6)
+        for (j in 0 until S) for (i in 0 until S) {
+            val k = j * S + i
+            if (shape((i + 0.5f) / S * 2f - 1f, (j + 0.5f) / S * 2f - 1f, o)) {
+                inside[k] = true; h[k] = o[0]
+                col[k * 5] = o[1]; col[k * 5 + 1] = o[2]; col[k * 5 + 2] = o[3]; col[k * 5 + 3] = o[4]; col[k * 5 + 4] = o[5]
+            }
+        }
+        val px = IntArray(S * S)
+        val lx = -0.45f; val ly = -0.6f; val lz = 0.66f
+        val hz = lz + 1f
+        val hl = sqrt(lx * lx + ly * ly + hz * hz)
+        val step = 2f / S
+        for (j in 0 until S) for (i in 0 until S) {
+            val k = j * S + i
+            if (!inside[k]) continue
+            val li = i > 0 && inside[k - 1]; val ri = i < S - 1 && inside[k + 1]
+            val ui = j > 0 && inside[k - S]; val di = j < S - 1 && inside[k + S]
+            val wx = (if (li) 1 else 0) + (if (ri) 1 else 0); val wy = (if (ui) 1 else 0) + (if (di) 1 else 0)
+            val dx = if (wx == 0) 0f else ((if (ri) h[k + 1] else h[k]) - (if (li) h[k - 1] else h[k])) / (wx * step)
+            val dy = if (wy == 0) 0f else ((if (di) h[k + S] else h[k]) - (if (ui) h[k - S] else h[k])) / (wy * step)
+            var nx = -dx; var ny = -dy; var nz = 1f
+            val nl = sqrt(nx * nx + ny * ny + nz * nz)
+            nx /= nl; ny /= nl; nz /= nl
+            val diff = max(0f, nx * lx + ny * ly + nz * lz)
+            val shine = col[k * 5 + 4]
+            val spec = max(0f, (nx * lx + ny * ly + nz * hz) / hl).pow(42f) * shine
+            val lit = 0.40f + 0.80f * diff
+            val r = (col[k * 5] * lit + spec).coerceIn(0f, 1f)
+            val g = (col[k * 5 + 1] * lit + spec).coerceIn(0f, 1f)
+            val bl = (col[k * 5 + 2] * lit + spec).coerceIn(0f, 1f)
+            val al = (col[k * 5 + 3] + spec * 0.6f).coerceIn(0f, 1f)
+            px[k] = Color.argb((al * 255).toInt(), (r * 255).toInt(), (g * 255).toInt(), (bl * 255).toInt())
+        }
+        return Bitmap.createBitmap(px, S, S, Bitmap.Config.ARGB_8888)
+    }
+
+    /** A cut block of ice: eight chiselled side facets and a flat top; clear in the middle, frosty at the edges. */
+    private fun iceBlockShape(x: Float, y: Float, o: FloatArray): Boolean {
+        var hm = 0.42f
+        var which = 8
+        for (k in 0 until 8) {
+            val a = (k * 45.0 + 22.5) * PI / 180.0
+            val off = 0.80f + 0.07f * ((k * 5) % 3 - 1)
+            val hk = (off - (x * cos(a).toFloat() + y * sin(a).toFloat())) * 1.5f
+            if (hk < hm) { hm = hk; which = k }
+        }
+        if (hm <= 0f) return false
+        val edge = 1f - min(1f, hm / 0.42f)
+        val crack = abs(x * 0.8f + y * 0.5f - 0.12f) < 0.009f && x > -0.3f && x < 0.3f
+        o[0] = hm * 0.6f
+        o[1] = if (crack) 0.95f else 0.80f + 0.04f * (which % 2); o[2] = if (crack) 0.98f else 0.93f; o[3] = 1f
+        o[4] = if (crack) 0.7f else 0.46f + 0.44f * edge
+        o[5] = 1.5f
+        return true
+    }
+
+    /** A hexagonal ice crystal cut like a gem. */
+    private fun crystalShape(x: Float, y: Float, o: FloatArray): Boolean {
+        var hm = 0.62f      // small flat table on top
+        var which = 12
+        for (k in 0 until 6) {
+            val a = (k * 60.0 + 30.0) * PI / 180.0      // steep girdle facets
+            val hk = (0.70f - (x * cos(a).toFloat() + y * 0.72f * sin(a).toFloat())) * 2.4f
+            if (hk < hm) { hm = hk; which = k }
+            val a2 = k * 60.0 * PI / 180.0               // shallower crown facets, turned 30 degrees
+            val hk2 = 0.30f + (0.62f - (x * cos(a2).toFloat() + y * 0.72f * sin(a2).toFloat())) * 0.85f
+            if (hk2 < hm) { hm = hk2; which = 6 + k }
+        }
+        if (hm <= 0f) return false
+        val tint = 0.90f + 0.05f * (which % 3)
+        val glow = 0.12f * max(0f, 1f - (x * x + y * y) * 1.6f)
+        o[0] = hm * 0.6f
+        o[1] = min(1f, 0.62f * tint + glow); o[2] = min(1f, 0.88f * tint + glow); o[3] = 1f
+        o[4] = 0.96f; o[5] = 2.0f
+        return true
+    }
+
+    /** A domed metal shield: raised silver rim, bulging cyan face, embossed white cross. */
+    private fun shieldShape(x: Float, y: Float, o: FloatArray): Boolean {
+        if (y > 0.96f) return false
+        val w = if (y < -0.05f) 0.80f else 0.80f * (1f - ((y + 0.05f) / 1.01f).pow(2.1f)).coerceAtLeast(0f).pow(0.62f)
+        val e = min(w - abs(x), y + 0.90f)
+        if (e <= 0f) return false
+        val rim = 0.13f
+        if (e < rim) {
+            o[0] = 0.10f + 0.10f * sin(PI * e / rim).toFloat()
+            o[1] = 0.90f; o[2] = 0.95f; o[3] = 1f; o[4] = 1f; o[5] = 1.2f
+            return true
+        }
+        val bx = x / 0.85f; val by = (y + 0.1f) / 1.05f
+        var hgt = 0.12f + 0.26f * sqrt(max(0f, 1f - bx * bx - by * by))
+        val cross = (abs(x) < 0.10f && y > -0.58f && y < 0.42f) || (abs(y + 0.16f) < 0.10f && abs(x) < 0.42f)
+        val k = ((y + 0.9f) / 1.8f).coerceIn(0f, 1f)
+        if (cross) { hgt += 0.05f; o[1] = 1f; o[2] = 1f; o[3] = 1f }
+        else { o[1] = 0.30f * (1f - k); o[2] = 0.88f - 0.30f * k; o[3] = 1f - 0.22f * k }
+        o[0] = hgt; o[4] = 1f; o[5] = 0.9f
+        return true
+    }
+
     private var iceBmp: Bitmap? = null
-    /** A translucent faceted block of ice that encases a frozen pawn. */
-    fun iceBlock(): Bitmap {
-        iceBmp?.let { return it }
-        val S = 160
-        val b = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b); c.scale(S / 100f, S / 100f)
-        val P = android.graphics.Path()
-        val vx = floatArrayOf(24f, 58f, 84f, 94f, 90f, 62f, 26f, 8f, 10f)
-        val vy = floatArrayOf(10f, 2f, 12f, 40f, 90f, 99f, 95f, 60f, 30f)
-        P.moveTo(vx[0], vy[0]); for (i in 1 until vx.size) P.lineTo(vx[i], vy[i]); P.close()
-        fill.style = Paint.Style.FILL
-        grad(8f, 2f, 94f, 99f, 0xD9F1FBFF.toInt(), 0xB07FD3FA.toInt(), 0xC03FA9F5.toInt()); c.drawPath(P, fill)
-        fill.shader = null
-        val F = android.graphics.Path()
-        F.moveTo(58f, 2f); F.lineTo(84f, 12f); F.lineTo(94f, 40f); F.lineTo(90f, 90f); F.lineTo(62f, 99f); F.lineTo(64f, 50f); F.close()
-        fill.color = 0x2A0277BD; c.drawPath(F, fill)
-        F.reset(); F.moveTo(24f, 10f); F.lineTo(58f, 2f); F.lineTo(64f, 50f); F.lineTo(10f, 30f); F.close()
-        fill.color = 0x33FFFFFF; c.drawPath(F, fill)
-        stroke.strokeJoin = Paint.Join.ROUND; stroke.strokeCap = Paint.Cap.ROUND
-        stroke.color = 0x99FFFFFF.toInt(); stroke.strokeWidth = 1.2f
-        for (i in intArrayOf(1, 3, 5, 6, 8)) c.drawLine(64f, 50f, vx[i], vy[i], stroke)
-        stroke.color = 0xF2FFFFFF.toInt(); stroke.strokeWidth = 2.6f; c.drawPath(P, stroke)
-        F.reset(); F.moveTo(20f, 24f); F.lineTo(30f, 18f); F.lineTo(23f, 58f); F.lineTo(15f, 56f); F.close()
-        fill.color = 0xAAFFFFFF.toInt(); c.drawPath(F, fill)
-        fill.color = 0xDDFFFFFF.toInt()
-        c.drawCircle(74f, 26f, 2.2f, fill); c.drawCircle(80f, 70f, 1.8f, fill); c.drawCircle(38f, 82f, 2f, fill); c.drawCircle(48f, 16f, 1.5f, fill)
-        iceBmp = b
-        return b
+    fun iceBlock(): Bitmap = iceBmp ?: relief(176, ::iceBlockShape).also { iceBmp = it }
+    private var crystalBmp: Bitmap? = null
+    fun crystal(): Bitmap = crystalBmp ?: relief(160, ::crystalShape).also { crystalBmp = it }
+    private var shieldBmp: Bitmap? = null
+    fun shieldObj(): Bitmap = shieldBmp ?: relief(176, ::shieldShape).also { shieldBmp = it }
+
+    private fun smooth(a: Float, b: Float, v: Float): Float { val t = ((v - a) / (b - a)).coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
+    private fun fmod(a: Float, b: Float): Float { val m = a % b; return if (m < 0f) m + b else m }
+
+    /** Distance from the centre of the nearest honeycomb cell: 0 in the middle, 0.5 on the cell wall. */
+    private fun hexDist(px: Float, py: Float): Float {
+        val sy = 1.7320508f
+        val ax = fmod(px, 1f) - 0.5f; val ay = fmod(py, sy) - sy / 2
+        val bx = fmod(px - 0.5f, 1f) - 0.5f; val by = fmod(py - sy / 2, sy) - sy / 2
+        val useA = ax * ax + ay * ay < bx * bx + by * by
+        val gx = abs(if (useA) ax else bx); val gy = abs(if (useA) ay else by)
+        return max(gx, gx * 0.5f + gy * 0.8660254f)
     }
 
     private var domeBmp: Bitmap? = null
-    /** Energy-shield dome: clear in the middle, glowing honeycomb rim, glass highlight. */
+    /**
+     * Energy-shield bubble rendered as a real sphere: see-through in the middle, brighter towards the rim
+     * (as glass is), a honeycomb that curves round the surface, and a specular highlight.
+     */
     fun dome(): Bitmap {
         domeBmp?.let { return it }
-        val S = 192
-        val b = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b); c.scale(S / 100f, S / 100f)
-        fill.style = Paint.Style.FILL
-        fill.color = Color.WHITE
-        fill.shader = RadialGradient(50f, 50f, 48f, intArrayOf(0x0000E5FF, 0x1800E5FF, 0x7000D5F0, 0xF0B2F5FF.toInt()), floatArrayOf(0f, 0.6f, 0.93f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(50f, 50f, 48f, fill)
-        fill.shader = null
-        val clip = android.graphics.Path(); clip.addCircle(50f, 50f, 46.5f, android.graphics.Path.Direction.CW)
-        c.save(); c.clipPath(clip)
-        stroke.color = 0x6680DEEA; stroke.strokeWidth = 1.1f; stroke.strokeJoin = Paint.Join.ROUND
-        val H = android.graphics.Path()
-        for (row in -1..8) for (col in -1..7) {
-            val hx = col * 15.6f + (row and 1) * 7.8f; val hy = row * 13.5f
-            H.reset()
-            for (i in 0 until 6) {
-                val a = PI / 6 + i * PI / 3
-                val px = hx + (cos(a) * 9.0).toFloat(); val py = hy + (sin(a) * 9.0).toFloat()
-                if (i == 0) H.moveTo(px, py) else H.lineTo(px, py)
-            }
-            H.close(); c.drawPath(H, stroke)
+        val S = 208
+        val px = IntArray(S * S)
+        val lx = -0.45f; val ly = -0.6f; val lz = 0.66f
+        val hz = lz + 1f
+        val hl = sqrt(lx * lx + ly * ly + hz * hz)
+        for (j in 0 until S) for (i in 0 until S) {
+            val x = (i + 0.5f) / S * 2f - 1f; val y = (j + 0.5f) / S * 2f - 1f
+            val r2 = x * x + y * y
+            if (r2 >= 1f) continue
+            val z = sqrt(1f - r2)
+            val fres = (1f - z) * (1f - z)
+            val edge = smooth(0.40f, 0.5f, hexDist(x / (1f + z) * 5.4f, y / (1f + z) * 5.4f))
+            val ndl = max(0f, x * lx + y * ly + z * lz)
+            val spec = max(0f, (x * lx + y * ly + z * hz) / hl).pow(70f)
+            val sheen = ndl * ndl * ndl * 0.22f
+            val rimAA = smooth(1f, 0.97f, sqrt(r2))
+            val a = ((0.05f + 0.80f * fres + edge * (0.20f + 0.30f * fres) + sheen + spec) * rimAA).coerceIn(0f, 1f)
+            val w = (edge * 0.45f + sheen * 1.5f + spec + fres * 0.35f).coerceIn(0f, 1f)   // how far towards white
+            val r = 0.10f + 0.90f * w; val g = 0.85f + 0.15f * w; val b = 1f
+            px[j * S + i] = Color.argb((a * 255).toInt(), (r * 255).toInt(), (g * 255).toInt(), (b * 255).toInt())
         }
-        c.restore()
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.color = 0xDDFFFFFF.toInt(); stroke.strokeWidth = 4f
-        c.drawArc(RectF(12f, 12f, 88f, 88f), 205f, 55f, false, stroke)
-        stroke.color = 0x88FFFFFF.toInt(); stroke.strokeWidth = 2.4f
-        c.drawArc(RectF(21f, 21f, 79f, 79f), 215f, 30f, false, stroke)
-        stroke.color = 0xCCB2F5FF.toInt(); stroke.strokeWidth = 2f
-        c.drawCircle(50f, 50f, 47f, stroke)
-        domeBmp = b
-        return b
+        return Bitmap.createBitmap(px, S, S, Bitmap.Config.ARGB_8888).also { domeBmp = it }
     }
+
+    private fun hash(ix: Int, iy: Int): Float {
+        var h = ix * 374761393 + iy * 668265263
+        h = (h xor (h ushr 13)) * 1274126177
+        return ((h xor (h ushr 16)) and 0xFFFF) / 65535f
+    }
+
+    /** Smooth value noise that repeats every [py] units vertically, so the flame animation loops seamlessly. */
+    private fun vnoise(x: Float, y: Float, py: Int): Float {
+        val x0 = floor(x).toInt(); val y0 = floor(y).toInt()
+        var fx = x - x0; var fy = y - y0
+        fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy)
+        val ya = ((y0 % py) + py) % py; val yb = (((y0 + 1) % py) + py) % py
+        val a = hash(x0, ya); val b = hash(x0 + 1, ya); val c = hash(x0, yb); val d = hash(x0 + 1, yb)
+        return (a + (b - a) * fx) * (1f - fy) + (c + (d - c) * fx) * fy
+    }
+
+    private var flameBmps: Array<Bitmap>? = null
+    /**
+     * Animated fire: 12 looping frames of a turbulent flame, shaded per pixel from a white-hot core
+     * through yellow and orange to dark red at the licking edges.
+     */
+    fun flames(): Array<Bitmap> {
+        flameBmps?.let { return it }
+        val N = 12; val W = 64; val H = 96
+        val frames = Array(N) { f ->
+            val off = f * 4f / N
+            val px = IntArray(W * H)
+            for (j in 0 until H) for (i in 0 until W) {
+                val u = (i + 0.5f) / W * 2f - 1f
+                val v = 1f - (j + 0.5f) / H
+                val turb = vnoise(u * 1.6f + 10f, v * 3f - off, 4) * 0.62f + vnoise(u * 3.2f + 20f, v * 6f - off * 2f, 8) * 0.38f
+                val sway = (turb - 0.5f) * 0.8f * v
+                var width = (0.86f * (1f - v).pow(0.95f) + 0.03f) * (0.72f + 0.56f * vnoise(u * 0.9f + 5f, v * 4f - off, 4))
+                if (v < 0.14f) width *= sqrt(min(1f, v / 0.14f * 0.7f + 0.3f))
+                val d = abs(u - sway) / width
+                if (d >= 1f) continue
+                val t = ((1f - d).pow(0.8f) * (1.25f - v * 0.8f) * (0.45f + 1.1f * turb)).coerceIn(0f, 1f)
+                val a = smooth(0.06f, 0.30f, t) * smooth(0f, 0.08f, v)
+                val r: Float; val g: Float; val b: Float
+                if (t < 0.35f) { val k = t / 0.35f; r = 0.80f + 0.20f * k; g = 0.10f + 0.35f * k; b = 0.02f }
+                else if (t < 0.65f) { val k = (t - 0.35f) / 0.30f; r = 1f; g = 0.45f + 0.42f * k; b = 0.02f + 0.18f * k }
+                else { val k = (t - 0.65f) / 0.35f; r = 1f; g = 0.87f + 0.13f * k; b = 0.20f + 0.70f * k }
+                px[j * W + i] = Color.argb((a * 255).toInt(), (r * 255).toInt(), (g * 255).toInt(), (b * 255).toInt())
+            }
+            Bitmap.createBitmap(px, W, H, Bitmap.Config.ARGB_8888)
+        }
+        flameBmps = frames
+        return frames
+    }
+
+    /** Pre-compute the heavier sprites off the UI thread. */
+    fun warm() { flames(); dome(); iceBlock(); crystal(); shieldObj() }
 
     private var flakeBmp: Bitmap? = null
     fun snowflake(): Bitmap {
