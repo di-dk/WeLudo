@@ -85,7 +85,7 @@ object Pw {
         "freezes your token so it misses a turn",
         "fire a rocket at any enemy token you choose; the recoil pushes your token back 2 squares",
         "jumps ahead to the next star or start square",
-        "strikes the enemy token that is furthest along and sends it home",
+        "1 to 3 bolts strike random enemy tokens anywhere on the track and send them home",
         "freezes every unshielded enemy token on the track for a turn",
         "brings one of your tokens out of the yard onto your start square",
         "roll the dice again",
@@ -353,15 +353,20 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 res.rocketSteps = k
             }
             Pw.LIGHTNING -> {
-                var best: IntArray? = null
+                // 1 to 3 bolts, each on a random enemy token anywhere on the track (stars and shields protect)
+                val cand = ArrayList<IntArray>()
                 for (q in 0 until n) {
                     if (q == p || !active(q)) continue
                     for (u in 0..3) {
                         val r = pos[q][u]
-                        if (r in 0..last && shield[q][u] == 0 && !isSafe(tix(q, r)) && (best == null || r > best[2])) best = intArrayOf(q, u, r)
+                        if (r in 0..last && shield[q][u] == 0 && !isSafe(tix(q, r))) cand += intArrayOf(q, u, r)
                     }
                 }
-                best?.let { res.blasted += it; sendHome(it[0], it[1]) }
+                val bolts = minOf(cand.size, powerRng.nextInt(3) + 1)
+                for (i in 0 until bolts) {
+                    val v = cand.removeAt(powerRng.nextInt(cand.size))
+                    res.blasted += v; sendHome(v[0], v[1])
+                }
             }
             Pw.BLIZZARD -> for (q in 0 until n) {
                 if (q == p || !active(q)) continue

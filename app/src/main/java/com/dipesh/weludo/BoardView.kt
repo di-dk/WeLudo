@@ -1111,21 +1111,24 @@ class BoardView(
             Pw.LIGHTNING -> {
                 sound.play("thunder"); flash(Color.WHITE, 260, 150)
                 if (res.blasted.isEmpty()) message("⚡ Lightning — nobody to strike", 0xFFB0BEC5.toInt())
-                for (v in res.blasted) {
+                res.blasted.forEachIndexed { i, v ->   // the bolts come down one after another
                     val vp = posOf(v[0], v[2], v[1])
-                    bolts += Bolt(vp.x, vp.y, now() + 80)
-                    flyHome(v[0], v[1], vp, spd(330))
-                    after(250) {
+                    val dl = i * 280L
+                    bolts += Bolt(vp.x, vp.y, now() + spd(dl) + 80)
+                    flyHome(v[0], v[1], vp, spd(dl + 330))
+                    after(dl + 250) {
+                        if (i > 0) { sound.play("thunder", 1.1f, 0.8f); flash(Color.WHITE, 220, 120) }
                         explosion(vp, 0.9f); shake(cs * 0.35f); flash(0xFFFFF59D.toInt(), 300, 120); debris(vp, 12)
                         decals += Decal(vp.x, vp.y, now(), 4000, cs * 0.8f, 0xFF3E2723.toInt())
                         burstLines(vp, 0xFFFFF59D.toInt(), cs * 2.6f)
                         popups += Popup(vp.x, vp.y - cs, now(), "⚡ +1", 0xFFFFF176.toInt())
                     }
-                    message("⚡ Lightning struck ${PNAMES[v[0]]}!", 0xFFFFF176.toInt())
-                    emote(v[0], pick("😵", "🤯", "😱"), 500)
+                    emote(v[0], pick("😵", "🤯", "😱"), 500 + dl)
                 }
+                if (res.blasted.size == 1) message("⚡ Lightning struck ${PNAMES[res.blasted[0][0]]}!", 0xFFFFF176.toInt())
+                else if (res.blasted.size > 1) message("⚡ ${res.blasted.size} lightning strikes!", 0xFFFFF176.toInt())
                 emote(p, pick("😈", "⚡", "😎"))
-                wait = max(wait, 1300)
+                wait = max(wait, 1300L + res.blasted.size * 280L)
             }
             Pw.BLIZZARD -> {
                 sound.play("freeze"); sound.play("whoosh", 0.7f, 0.8f); flash(0xFF81D4FA.toInt(), 600, 120)
