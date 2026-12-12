@@ -313,6 +313,9 @@ class BoardView(
         }
     }
 
+    /** A comic impact burst that pops and fades where something was hit. */
+    private fun impact(at: PointF) { icons += IconFly("", PointF(at.x, at.y - cs * 0.5f), PointF(at.x, at.y - cs * 0.7f), now(), 480, true, Art.IMPACT) }
+
     private fun powerPop(type: Int, at: PointF) { icons += IconFly("", at, PointF(at.x, at.y - cs * 1.6f), now(), 900, true, type) }
     private var punchStart = 0L
     private var punchAmt = 0f
@@ -446,6 +449,11 @@ class BoardView(
         sound.play("splash"); flash(0xFF29B6F6.toInt(), 600, 110)
         val mid = boardCenter()
         for (i in 0..2) rings += Ring(mid.x, mid.y, now() + i * 160L, 900, 0xFF81D4FA.toInt(), bs * 0.6f)
+        for (i in 0..2) {   // waves roll across the board in the direction of the push
+            val wy = by + bs * (0.25f + 0.25f * i)
+            val x0 = if (dir > 0) bx else bx + bs; val x1 = if (dir > 0) bx + bs else bx
+            icons += IconFly("", PointF(x0, wy), PointF(x1, wy), now() + i * 120L, spd(900), false, Pw.FLOOD)
+        }
         repeat(fx(70)) {   // spray thrown up across the board
             val life = 0.8f + vis.nextFloat() * 0.7f
             parts += Particle(bx + vis.nextFloat() * bs, by + vis.nextFloat() * bs, (vis.nextFloat() - 0.5f) * cs * 5f, -cs * (2f + vis.nextFloat() * 5f),
@@ -881,6 +889,7 @@ class BoardView(
             rings += Ring(landPt.x, landPt.y, now(), 500, PCOLORS[p], cs * 2.2f)
             popups += Popup(landPt.x, landPt.y - cs, now(), "⚔️ +${res.captured.size}", PCOLORS[p])
             slashes += Slash(landPt.x, landPt.y, now(), Color.WHITE)
+            impact(landPt)
             punch(landPt, 0.06f)
             sound.play("slash")
             flash(PCOLORS[p], 220, 55)
@@ -1060,6 +1069,7 @@ class BoardView(
                     if (res.blasted.isNotEmpty()) {
                         sound.play("capture"); sound.play("slash"); shake(cs * 0.25f); punch(endPt, 0.06f)
                         slashes += Slash(endPt.x, endPt.y, now(), Color.WHITE)
+                        impact(endPt)
                         burst(endPt, 0xFFFFEB3B.toInt(), 26); rings += Ring(endPt.x, endPt.y, now(), 500, 0xFFFFEB3B.toInt(), cs * 2f)
                         popups += Popup(endPt.x, endPt.y - cs, now(), "🍌 +${res.blasted.size}", 0xFFFFEB3B.toInt())
                         message("🍌 ${PNAMES[p]} slid into ${PNAMES[res.blasted[0][0]]}!", 0xFFFFEB3B.toInt())
@@ -1068,6 +1078,7 @@ class BoardView(
                         sound.play("boom", 1.4f, 0.7f); sound.play("land"); shake(cs * 0.35f); punch(endPt, 0.07f)
                         burstLines(endPt, Color.WHITE, cs * 2.4f); debris(endPt, 14); puff(endPt, 10)
                         popups += Popup(endPt.x, endPt.y - cs, now(), "💥 CRASH", 0xFFFF5252.toInt())
+                        impact(endPt)
                         flyHome(p, t, endPt, 0)
                         message("🍌 ${PNAMES[p]} crashed at the corner!", 0xFFFF5252.toInt())
                         emote(p, pick("😵", "🤕", "😭")); emoteOthers(p) { pick("😂", "🤣", "🤭") }
@@ -1085,10 +1096,10 @@ class BoardView(
                     val v = res.pushed[0]
                     val from = posOf(v[0], v[2], v[1]); val to = posOf(v[0], v[3], v[1])
                     sound.play("capture"); sound.play("land", 0.7f)
-                    projs += Proj(landPt, from, now(), 260, 0xFFEF5350.toInt(), false)
+                    icons += IconFly("", landPt, from, now(), spd(260), false, Pw.PUSH)   // the glove flies at its target
                     flies += Fly(v[0], v[1], from, to, now() + spd(260), spd(600))
                     after(260) {
-                        shake(cs * 0.25f); burstLines(from, 0xFFEF5350.toInt(), cs * 2.2f); punch(from, 0.05f)
+                        shake(cs * 0.25f); burstLines(from, 0xFFEF5350.toInt(), cs * 2.2f); punch(from, 0.05f); impact(from)
                         rings += Ring(from.x, from.y, now(), 450, 0xFFEF5350.toInt(), cs * 1.8f)
                         popups += Popup(from.x, from.y - cs, now(), "👊 -${v[2] - v[3]}", 0xFFEF5350.toInt())
                     }
@@ -1381,15 +1392,15 @@ class BoardView(
             val y = tw.pts[i0].y + (tw.pts[i0 + 1].y - tw.pts[i0].y) * fr
             fill.shader = null
             fill.color = 0x44000000; c.drawOval(x - cs * 0.6f, y + cs * 0.1f, x + cs * 0.6f, y + cs * 0.4f, fill)
-            for (i in 0..7) {
-                val yy = y + cs * 0.2f - i * cs * 0.3f
-                val w = cs * (0.16f + i * 0.12f)
-                val wob = sin(n / 70.0 + i * 0.9).toFloat() * cs * 0.07f * i
-                fill.color = withAlpha(if (i % 2 == 0) 0xFFECEFF1.toInt() else 0xFF90A4AE.toInt(), 215)
-                c.drawOval(x + wob - w, yy - cs * 0.16f, x + wob + w, yy + cs * 0.16f, fill)
-                stroke.color = 0x99FFFFFF.toInt(); stroke.strokeWidth = cs * 0.04f
-                c.drawArc(x + wob - w, yy - cs * 0.16f, x + wob + w, yy + cs * 0.16f, ((n / 3f) + i * 50f) % 360f, 110f, false, stroke)
-            }
+            // the tornado artwork, swaying and squashing as it spins
+            val ts = cs * 2.3f
+            val sway = sin(n / 90.0).toFloat()
+            c.save()
+            c.rotate(sway * 9f, x, y + cs * 0.3f)
+            c.scale(1f + 0.12f * sin(n / 55.0).toFloat(), 1f, x, y)
+            tmpR.set(x - ts / 2, y + cs * 0.35f - ts, x + ts / 2, y + cs * 0.35f)
+            c.drawBitmap(Art.powerSprite(Pw.TORNADO, ts.toInt()), null, tmpR, bmpPaint)
+            c.restore()
             parts += Particle(x + (vis.nextFloat() - 0.5f) * cs, y + cs * 0.2f, (vis.nextFloat() - 0.5f) * cs * 6f, -cs * (1f + vis.nextFloat() * 4f),
                 if (vis.nextBoolean()) 0xFF8D6E63.toInt() else 0xFFCFD8DC.toInt(), vis.nextFloat() * 360f, 600f, 0.6f, 0.6f, cs * 0.08f, PK.SHARD)
             if (!lowFx) parts += Particle(x, y + cs * 0.2f, (vis.nextFloat() - 0.5f) * cs * 2f, -cs * 0.4f, 0xFFEEEEEE.toInt(), 0f, 0f, 0.7f, 0.7f, cs * 0.14f, PK.SMOKE)

@@ -372,9 +372,11 @@ object Art {
     private val powerRes = intArrayOf(
         R.drawable.art_rocket, R.drawable.art_shield, R.drawable.art_magic, R.drawable.art_fire, R.drawable.art_tnt,
         R.drawable.art_mine, R.drawable.art_ice, R.drawable.art_launcher, R.drawable.art_warp, R.drawable.art_lightning,
-        R.drawable.art_blizzard, R.drawable.art_heart, R.drawable.art_bonus, R.drawable.art_swap
+        R.drawable.art_blizzard, R.drawable.art_heart, R.drawable.art_bonus, R.drawable.art_swap,
+        R.drawable.art_flood, R.drawable.art_trampoline, R.drawable.art_push, R.drawable.art_tornado, R.drawable.art_banana
     )
     const val TROPHY = 100
+    const val IMPACT = 101
     fun explosionArt(): Bitmap? = asset(R.drawable.art_explosion)
 
     private val pawnTint = arrayOfNulls<Bitmap>(10)
@@ -402,6 +404,7 @@ object Art {
     /** Shaded object for a power-up (rocket, shield, TNT, mine, ice crystal), painted once and cached. */
     fun powerSprite(type: Int, sizePx: Int): Bitmap {
         if (type == TROPHY) asset(R.drawable.art_trophy)?.let { return it }
+        if (type == IMPACT) asset(R.drawable.art_impact)?.let { return it }
         if (type in powerRes.indices) asset(powerRes[type])?.let { return it }
         if (type == Pw.SHIELD) return shieldObj()   // lit 3D reliefs, one size each
         if (type == Pw.ICE) return crystal()
