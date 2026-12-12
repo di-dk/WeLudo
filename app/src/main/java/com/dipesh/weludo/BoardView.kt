@@ -896,7 +896,7 @@ class BoardView(
     private fun flyHome(q: Int, u: Int, from: PointF, delay: Long = 0) {
         flies += Fly(q, u, from, yardSlot(q, u), now() + delay, spd(650))
         val t0 = now() + delay
-        icons += IconFly(if (game.mode == Mode.DEATH) "💀" else "👻", from, PointF(from.x, from.y - cs * 2.4f), t0, 1200, true)
+        icons += IconFly(if (game.mode == Mode.DEATH) "💀" else "👻", from, PointF(from.x, from.y - cs * 2.4f), t0, 1200, true, if (game.mode == Mode.DEATH) Art.SKULL else -1)
         lineBursts += LineBurst(from.x, from.y, t0, PCOLORS[q], cs * 2.2f)
         lineBursts += LineBurst(from.x, from.y, t0 + 130, Color.WHITE, cs * 1.4f)
         rings += Ring(from.x, from.y, t0, 520, PCOLORS[q], cs * 1.9f)
@@ -917,6 +917,7 @@ class BoardView(
 
         if (res.captured.isNotEmpty()) {
             for (v in res.captured) flyHome(v[0], v[1], posOf(v[0], v[2], v[1]))
+            icons += IconFly("", PointF(landPt.x, landPt.y - cs * 0.3f), PointF(landPt.x, landPt.y - cs * 1.3f), now(), 800, true, Art.SWORDS)
             val victim = res.captured[0][0]
             sound.play("capture")
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1306,6 +1307,7 @@ class BoardView(
             sound.play("win"); confetti(); fireworks(if (lowFx) 3 else 6); wait = 1500
             icons += IconFly("", boardCenter(), PointF(bx + bs / 2, by + bs / 2 - cs * 1.6f), now(), 1500, true, Art.TROPHY); flash(PCOLORS[p], 500, 90)
             icons += IconFly("", boardCenter(), boardCenter(), now(), 1300, true, Art.CONFETTI)
+            icons += IconFly("", boardCenter(), PointF(bx + bs / 2, by + bs / 2 - cs * 1.2f), now() + 250, 1600, true, Art.FIREWORKS)
             if (game.ranking.size == 1) icons += IconFly("", boardCenter(), PointF(bx + bs / 2, by + bs / 2 - cs * 2.6f), now() + 500, 1500, true, Art.CROWN)
             emote(p, pick("🏆", "🥳", "👑")); emoteOthers(p) { pick("👏", "😮", "😤", "🙌") }
         }
@@ -1731,10 +1733,10 @@ class BoardView(
             fill.color = darken(PCOLORS[q], 0.25f); c.drawCircle(x, y + cs * 0.1f, yardRad, fill)
             fill.color = PCOLORS[q]; c.drawCircle(x, y, yardRad, fill)
             fill.color = darken(PCOLORS[q], 0.12f); c.drawCircle(x, y, yardRad * 0.84f, fill)
-            fill.color = lighten(PCOLORS[q], 0.12f); c.drawCircle(x, y + cs * 0.04f, yardRad * 0.8f, fill)
+            fill.color = Color.WHITE; c.drawCircle(x, y + cs * 0.04f, yardRad * 0.8f, fill)
             for (t in 0..3) {
                 val sp = yardSlot(q, t)
-                if (piece(c, Art.P_SOCKET, sp.x, sp.y, cs * 0.5f, lighten(PCOLORS[q], 0.3f))) continue
+                if (piece(c, Art.P_SOCKET, sp.x, sp.y, cs * 0.5f, PCOLORS[q])) continue
                 fill.color = darken(PCOLORS[q], 0.1f); c.drawCircle(sp.x, sp.y + cs * 0.04f, cs * 0.44f, fill)
                 fill.color = lighten(PCOLORS[q], 0.35f); c.drawCircle(sp.x, sp.y, cs * 0.4f, fill)
             }
@@ -1857,14 +1859,15 @@ class BoardView(
             for (dy in 0..5) for (dx in 0..5) if ((dx + dy) % 2 == 0) c.drawCircle(R.left + (dx + 0.5f) * s, R.top + (dy + 0.5f) * s, s * 0.12f, fill)
             c.restore()
             val inner = rc(o[0] + 1.2f, o[1] + 1.2f, o[0] + 4.8f, o[1] + 4.8f)
-            fill.color = darken(PCOLORS[pl], 0.12f)
+            // classic Ludo yard: a white panel holding four sockets in the player's colour
+            fill.color = darken(PCOLORS[pl], 0.3f)
+            c.drawRoundRect(inner.left, inner.top + s * 0.08f, inner.right, inner.bottom + s * 0.08f, s * 0.7f, s * 0.7f, fill)
+            fill.color = Color.WHITE
             c.drawRoundRect(inner, s * 0.7f, s * 0.7f, fill)
-            fill.color = lighten(PCOLORS[pl], 0.1f)
-            c.drawRoundRect(inner.left + s * 0.08f, inner.top + s * 0.12f, inner.right - s * 0.08f, inner.bottom - s * 0.04f, s * 0.65f, s * 0.65f, fill)
             for (t in 0..3) {
                 val x = (o[0] + 2.2f + (t % 2) * 1.6f) * s
                 val y = (o[1] + 2.2f + (t / 2) * 1.6f) * s
-                if (piece(c, Art.P_SOCKET, x, y, s * 0.56f, lighten(PCOLORS[pl], 0.3f))) continue
+                if (piece(c, Art.P_SOCKET, x, y, s * 0.56f, PCOLORS[pl])) continue
                 fill.color = darken(PCOLORS[pl], 0.1f)
                 c.drawCircle(x, y + s * 0.04f, s * 0.5f, fill)
                 fill.color = lighten(PCOLORS[pl], 0.3f)

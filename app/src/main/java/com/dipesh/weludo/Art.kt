@@ -379,6 +379,9 @@ object Art {
     const val IMPACT = 101
     const val CROWN = 102
     const val CONFETTI = 103
+    const val SKULL = 104
+    const val SWORDS = 105
+    const val FIREWORKS = 106
     // board, lightning and menu pieces
     const val P_BOLT = 0; const val P_CLOUD = 1; const val P_ZAP = 2; const val P_LOGO = 3; const val P_PAWNS = 4; const val P_DICE = 5
     const val P_CELL = 6; const val P_STAR = 7; const val P_FRAME = 8; const val P_SOCKET = 9; const val P_ARROW = 10; const val P_MEDAL = 11; const val P_WOOD = 12
@@ -417,6 +420,9 @@ object Art {
         if (type == IMPACT) asset(R.drawable.art_impact)?.let { return it }
         if (type == CROWN) asset(R.drawable.art_crown)?.let { return it }
         if (type == CONFETTI) asset(R.drawable.art_confetti)?.let { return it }
+        if (type == SKULL) asset(R.drawable.art_skull)?.let { return it }
+        if (type == SWORDS) asset(R.drawable.art_swords)?.let { return it }
+        if (type == FIREWORKS) asset(R.drawable.art_fireworks)?.let { return it }
         if (type in powerRes.indices) asset(powerRes[type])?.let { return it }
         if (type == Pw.SHIELD) return shieldObj()   // lit 3D reliefs, one size each
         if (type == Pw.ICE) return crystal()
