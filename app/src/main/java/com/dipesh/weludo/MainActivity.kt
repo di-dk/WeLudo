@@ -201,6 +201,15 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             v.foreground = if (focused) GradientDrawable().apply { cornerRadius = dp(radiusDp).toFloat(); setColor(0x26FFFFFF); setStroke(dp(3), Color.WHITE) } else null
     }
 
+    /** Puts a small artwork icon at the left of a button. */
+    private fun leftIcon(tv: TextView, res: Int) {
+        val d = androidx_free_drawable(res) ?: return
+        d.setBounds(0, 0, dp(30), dp(30))
+        tv.setCompoundDrawables(d, null, null, null); tv.compoundDrawablePadding = dp(6)
+    }
+    @Suppress("DEPRECATION")
+    private fun androidx_free_drawable(res: Int): android.graphics.drawable.Drawable? = try { resources.getDrawable(res) } catch (e: Exception) { null }
+
     private var animateMenu = true
     /** Slides a column's children up into place one after another. */
     private fun cascade(group: ViewGroup, startDelay: Long) {
@@ -234,11 +243,32 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     }
 
     /** Big two-line mode card button. */
-    private fun modeCard(title: String, sub: String, color: Int, onClick: () -> Unit): TextView {
-        val sp = SpannableStringBuilder(title + "\n" + sub)
-        sp.setSpan(android.text.style.RelativeSizeSpan(0.62f), title.length + 1, sp.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        sp.setSpan(ForegroundColorSpan(0xDDFFFFFF.toInt()), title.length + 1, sp.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        return button("", color, 20f) { onClick() }.apply { text = sp; setPadding(dp(10), dp(8), dp(10), dp(12)); setLineSpacing(dp(3).toFloat(), 1f) }
+    /** A mode tile: artwork on the left, title and a one-line description on the right. */
+    private fun modeCard(title: String, sub: String, color: Int, icon: Int = 0, onClick: () -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = bg(color); setPadding(dp(7), dp(6), dp(8), dp(10))
+            isFocusable = true; isClickable = true
+        }
+        if (icon != 0) {
+            val iv = android.widget.ImageView(this); iv.setImageResource(icon)
+            row.addView(iv, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(6) })
+        }
+        val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        txt.addView(label(title, if (icon != 0) 15f else 18f).apply { gravity = if (icon != 0) Gravity.START else Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; maxLines = 2 })
+        txt.addView(label(sub, 11f, 0xE6FFFFFF.toInt()).apply { gravity = if (icon != 0) Gravity.START else Gravity.CENTER; maxLines = 2 }, lp(2))
+        row.addView(txt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.setOnClickListener { sound.play("click"); onClick() }
+        row.setOnFocusChangeListener { v, f -> v.animate().scaleX(if (f) 1.04f else 1f).scaleY(if (f) 1.04f else 1f).setDuration(120).start() }
+        row.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(70).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
+            }
+            false
+        }
+        return row
     }
 
     /** A settings-style row: text on the left, an On/Off pill on the right; the whole row toggles. */
@@ -311,23 +341,23 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         // game modes: a two-column grid of equal tiles
         left.addView(sectionTitle("PLAY"), lp(20))
         // every mode opens the same set-up sheet, where power-ups can be switched on or off for that game
-        val classic = modeCard("Classic", "Traditional rules", 0xFFE65100.toInt()) { newGame(Mode.CLASSIC) }
+        val classic = modeCard("Classic", "Traditional rules", 0xFFFF6D00.toInt(), R.drawable.art_mode_classic) { newGame(Mode.CLASSIC) }
         val tiles = listOf(
             classic,
-            modeCard("Quick", "First 2 tokens home", 0xFF00897B.toInt()) { newGame(Mode.QUICK) },
-            modeCard("5 Minutes", "Best score on the clock", 0xFF1565C0.toInt()) { newGame(Mode.TIMED) },
-            modeCard("2 Min Each", "Clock of 2 minutes per player", 0xFF3949AB.toInt()) { newGame(Mode.BLITZ) },
-            modeCard("Death Match", "Cut tokens are gone", 0xFFC62828.toInt()) { newGame(Mode.DEATH) },
-            modeCard("Rush", "Any roll brings a token out", 0xFF8E24AA.toInt()) { newGame(Mode.RUSH) },
-            modeCard("Sprint", "First token home wins", 0xFF6D4C41.toInt()) { newGame(Mode.SPRINT) }
+            modeCard("Quick", "First 2 tokens home", 0xFF00BFA5.toInt(), R.drawable.art_mode_quick) { newGame(Mode.QUICK) },
+            modeCard("5 Minutes", "Best score on the clock", 0xFF2979FF.toInt(), R.drawable.art_mode_timed) { newGame(Mode.TIMED) },
+            modeCard("2 Min Each", "2 minutes per player", 0xFF7C4DFF.toInt(), R.drawable.art_mode_blitz) { newGame(Mode.BLITZ) },
+            modeCard("Death Match", "Cut tokens are gone", 0xFFFF1744.toInt(), R.drawable.art_mode_death) { newGame(Mode.DEATH) },
+            modeCard("Rush", "Any roll brings a token out", 0xFFE040FB.toInt(), R.drawable.art_mode_rush) { newGame(Mode.RUSH) },
+            modeCard("Sprint", "First token home wins", 0xFF00C853.toInt(), R.drawable.art_mode_sprint) { newGame(Mode.SPRINT) }
         )
         for (r in 0 until 3) {
             val rowL = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            rowL.addView(tiles[r * 2], LinearLayout.LayoutParams(0, dp(88), 1f).apply { rightMargin = dp(10) })
-            rowL.addView(tiles[r * 2 + 1], LinearLayout.LayoutParams(0, dp(88), 1f))
+            rowL.addView(tiles[r * 2], LinearLayout.LayoutParams(0, dp(92), 1f).apply { rightMargin = dp(10) })
+            rowL.addView(tiles[r * 2 + 1], LinearLayout.LayoutParams(0, dp(92), 1f))
             left.addView(rowL, lp(if (r == 0) 8 else 10))
         }
-        left.addView(tiles[6], LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88)).apply { topMargin = dp(10) })
+        left.addView(tiles[6], LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)).apply { topMargin = dp(10) })
         if (first == null) first = classic
 
         // players card
@@ -337,19 +367,19 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val seatRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         seatRow.addView(label("Seats on the board", 15f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        seatRow.addView(button("−", 0xFF4A4790.toInt(), 18f) { setSeats(seats - 1) }.apply { setPadding(0, dp(8), 0, dp(10)) }, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
+        seatRow.addView(button("−", 0xFF6A3DE8.toInt(), 18f) { setSeats(seats - 1) }.apply { setPadding(0, dp(8), 0, dp(10)) }, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
         seatRow.addView(label("$seats", 20f).apply { typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
-        seatRow.addView(button("+", 0xFF4A4790.toInt(), 18f) { setSeats(seats + 1) }.apply { setPadding(0, dp(8), 0, dp(10)) }, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
+        seatRow.addView(button("+", 0xFF6A3DE8.toInt(), 18f) { setSeats(seats + 1) }.apply { setPadding(0, dp(8), 0, dp(10)) }, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
         pc.addView(seatRow)
         // team play: players are dealt into teams in seat order, so partners sit apart
         val players = (0 until seats).filter { types[it] != PType.OFF }
         val maxTeams = minOf(5, players.size / 2)
         if (teamCount > maxTeams) teamCount = 0
-        pc.addView(button(if (teamCount == 0) "Teams: Off" else "Teams: $teamCount teams", 0xFF4A4790.toInt(), 14f) {
+        pc.addView(button(if (teamCount == 0) "Teams: Off" else "Teams: $teamCount teams", 0xFF6A3DE8.toInt(), 14f) {
             teamCount = if (teamCount == 0) 2 else teamCount + 1
             if (teamCount > maxTeams) teamCount = 0
             prefs.edit().putInt("teams", teamCount).apply(); showMenu()
-        }, lp(10))
+        }.apply { leftIcon(this, R.drawable.art_mode_teams) }, lp(10))
         if (teamCount >= 2) {
             val lines = (0 until teamCount).joinToString("\n") { tm ->
                 "Team ${'A' + tm}:  " + players.filterIndexed { k, _ -> k % teamCount == tm }.joinToString(", ") { PNAMES[it] }
@@ -380,7 +410,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
                 setOnClickListener { sound.play("click"); editName(p) }
             },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            fun colorFor(t: PType) = if (t == PType.OFF) 0xFF4A4790.toInt() else PDARK[p]
+            fun colorFor(t: PType) = if (t == PType.OFF) 0xFF6A3DE8.toInt() else PDARK[p]
             val b = button(typeLabel(types[p]), colorFor(types[p]), 15f) { v ->
                 types[p] = PType.values()[(types[p].ordinal + 1) % 3]
                 v.text = typeLabel(types[p]); v.background = bg(colorFor(types[p])); saveSettings()
@@ -476,7 +506,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         col.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(6), dp(14), dp(20)) }
         fun lpw(w: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w).apply { leftMargin = dp(5); rightMargin = dp(5) }
-        bar.addView(button("↺ Reset colours", 0xFF4A4790.toInt(), 15f) {
+        bar.addView(button("↺ Reset colours", 0xFF6A3DE8.toInt(), 15f) {
             Palette.apply(Palette.DEFAULT.copyOf()); prefs.edit().remove("colors_rgb").apply(); view.invalidate()
         }, lpw(1f))
         bar.addView(button("✓ Done", 0xFF2E7D32.toInt(), 15f) { colorScreen = false; showMenu() }, lpw(1f))
@@ -539,11 +569,11 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             i += cols
         }
         val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        quick.addView(button("All on", 0xFF4A4790.toInt(), 14f) { mask = all; refresh() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-        quick.addView(button("All off", 0xFF4A4790.toInt(), 14f) { mask = 0; refresh() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        quick.addView(button("All on", 0xFF6A3DE8.toInt(), 14f) { mask = all; refresh() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
+        quick.addView(button("All off", 0xFF6A3DE8.toInt(), 14f) { mask = 0; refresh() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         body.addView(quick, lp(12))
         val freqNames = arrayOf("Very rare", "Rare", "Normal", "Often", "Very often", "Loads", "Crazy", "Chaos")
-        body.addView(button("Frequency: ${freqNames[pwFreq]}", 0xFF4A4790.toInt(), 14f) { v ->
+        body.addView(button("Frequency: ${freqNames[pwFreq]}", 0xFF6A3DE8.toInt(), 14f) { v ->
             pwFreq = (pwFreq + 1) % 8
             prefs.edit().putInt("pwFreq", pwFreq).apply()
             v.text = "Frequency: ${freqNames[pwFreq]}"
@@ -559,7 +589,10 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         body.addView(go, lp(12))
         if (mode != null) {   // the whole power-up section folds away when power-ups are off for this game
             fun fold() { for (k in 0 until body.childCount) { val ch = body.getChildAt(k); if (ch !== go && k > 0) ch.visibility = if (powerOn) View.VISIBLE else View.GONE } }
-            body.addView(switchRow("Power-ups in this game", powerOn) { on -> powerOn = on; prefs.edit().putBoolean("powerOn", on).apply(); fold() }, 0)
+            val sw = switchRow("Power-ups in this game", powerOn) { on -> powerOn = on; prefs.edit().putBoolean("powerOn", on).apply(); fold() }
+            val pi = android.widget.ImageView(this); pi.setImageResource(R.drawable.art_mode_power)
+            sw.addView(pi, 0, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
+            body.addView(sw, 0)
             fold()
         }
         refresh()
@@ -678,9 +711,9 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         }, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(8), dp(12), dp(20)) }
         fun lpw(w: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w).apply { leftMargin = dp(5); rightMargin = dp(5) }
-        bar.addView(button("✕ Cancel", 0xFF4A4790.toInt(), 15f) { cropping = false; showMenu() }, lpw(1.3f))
-        bar.addView(button("－", 0xFF4A4790.toInt(), 18f) { crop.zoomBy(1f / 1.2f) }, lpw(0.7f))
-        bar.addView(button("＋", 0xFF4A4790.toInt(), 18f) { crop.zoomBy(1.2f) }, lpw(0.7f))
+        bar.addView(button("✕ Cancel", 0xFF6A3DE8.toInt(), 15f) { cropping = false; showMenu() }, lpw(1.3f))
+        bar.addView(button("－", 0xFF6A3DE8.toInt(), 18f) { crop.zoomBy(1f / 1.2f) }, lpw(0.7f))
+        bar.addView(button("＋", 0xFF6A3DE8.toInt(), 18f) { crop.zoomBy(1.2f) }, lpw(0.7f))
         val use = button("✓ Use photo", 0xFF2E7D32.toInt(), 15f) {
             val ok = Avatars.save(this, p, crop.result())
             cropping = false
@@ -892,7 +925,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         }
 
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val menu = button("Menu", 0xFF4A4790.toInt(), 16f) { dialog?.dismiss(); showMenu() }
+        val menu = button("Menu", 0xFF6A3DE8.toInt(), 16f) { dialog?.dismiss(); showMenu() }
         val again = button("Play again", 0xFF2E7D32.toInt(), 16f) { dialog?.dismiss(); startGame(g.fresh()) }
         bar.addView(menu, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
         bar.addView(again, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f))
@@ -955,7 +988,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(label("How to play", 26f).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; typeface = Typeface.DEFAULT_BOLD },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val close = button("✕  Close", 0xFF4A4790.toInt(), 15f) { colorScreen = false; showMenu() }
+        val close = button("✕  Close", 0xFF6A3DE8.toInt(), 15f) { colorScreen = false; showMenu() }
         top.addView(close)
         body.addView(top)
 
