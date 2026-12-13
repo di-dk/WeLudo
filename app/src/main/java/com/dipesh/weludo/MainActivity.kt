@@ -60,6 +60,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     private var turnToast = false
     private var powerAll = false
     private var pwMask = -1   // which power-ups may appear (bit per power)
+    private var powerOn = false   // power-ups switched on in the game set-up sheet (remembered)
     private var pwFreq = 2    // how often they appear: 0 very rare .. 4 very often
 
     private val avatarViews = arrayOfNulls<AvatarView>(10)
@@ -129,7 +130,8 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         for (i in 0..9) Palette.custom[i] = prefs.getString("name_$i", null)
         powerAll = prefs.getBoolean("powerAll", false)
         pwMask = prefs.getInt("pwMask", -1)
-        pwFreq = prefs.getInt("pwFreq", 2).coerceIn(0, 4)
+        pwFreq = prefs.getInt("pwFreq", 2).coerceIn(0, 7)
+        powerOn = prefs.getBoolean("powerOn", false)
         teamCount = prefs.getInt("teams", 0).coerceIn(0, 5)
         seats = prefs.getInt("seats", 4).coerceIn(4, 10)
     }
@@ -308,31 +310,24 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
 
         // game modes: a two-column grid of equal tiles
         left.addView(sectionTitle("PLAY"), lp(20))
-        val pwOn = Pw.NAME.indices.count { (pwMask and (1 shl it)) != 0 }
-        val classic = modeCard("Classic", "Traditional rules", 0xFFE65100.toInt()) { newGame(false) }
+        // every mode opens the same set-up sheet, where power-ups can be switched on or off for that game
+        val classic = modeCard("Classic", "Traditional rules", 0xFFE65100.toInt()) { newGame(Mode.CLASSIC) }
         val tiles = listOf(
             classic,
-            modeCard("Power", "$pwOn power-ups in play", 0xFF8E24AA.toInt()) { newGame(true) },
-            modeCard("Quick", "First 2 tokens home", 0xFF00897B.toInt()) { newGame(powerAll, Mode.QUICK) },
-            modeCard("5 Minutes", "Best score on the clock", 0xFF1565C0.toInt()) { newGame(powerAll, Mode.TIMED) },
-            modeCard("Death Match", "Cut tokens are gone", 0xFFC62828.toInt()) { newGame(powerAll, Mode.DEATH) }
+            modeCard("Quick", "First 2 tokens home", 0xFF00897B.toInt()) { newGame(Mode.QUICK) },
+            modeCard("5 Minutes", "Best score on the clock", 0xFF1565C0.toInt()) { newGame(Mode.TIMED) },
+            modeCard("2 Min Each", "Clock of 2 minutes per player", 0xFF3949AB.toInt()) { newGame(Mode.BLITZ) },
+            modeCard("Death Match", "Cut tokens are gone", 0xFFC62828.toInt()) { newGame(Mode.DEATH) },
+            modeCard("Rush", "Any roll brings a token out", 0xFF8E24AA.toInt()) { newGame(Mode.RUSH) },
+            modeCard("Sprint", "First token home wins", 0xFF6D4C41.toInt()) { newGame(Mode.SPRINT) }
         )
-        for (r in 0 until 2) {
+        for (r in 0 until 3) {
             val rowL = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            rowL.addView(tiles[r * 2], LinearLayout.LayoutParams(0, dp(96), 1f).apply { rightMargin = dp(10) })
-            rowL.addView(tiles[r * 2 + 1], LinearLayout.LayoutParams(0, dp(96), 1f))
+            rowL.addView(tiles[r * 2], LinearLayout.LayoutParams(0, dp(88), 1f).apply { rightMargin = dp(10) })
+            rowL.addView(tiles[r * 2 + 1], LinearLayout.LayoutParams(0, dp(88), 1f))
             left.addView(rowL, lp(if (r == 0) 8 else 10))
         }
-        left.addView(tiles[4], LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96)).apply { topMargin = dp(10) })
-        left.addView(switchRow("Power-ups in Quick, 5 Minutes and Death Match", powerAll) { on ->
-            powerAll = on; prefs.edit().putBoolean("powerAll", on).apply()
-        }, lp(12))
-        val freqNames = arrayOf("Very rare", "Rare", "Normal", "Often", "Very often")
-        left.addView(button("Power-up frequency: ${freqNames[pwFreq]}", 0xFF4A4790.toInt(), 14f) { v ->
-            pwFreq = (pwFreq + 1) % 5
-            prefs.edit().putInt("pwFreq", pwFreq).apply()
-            v.text = "Power-up frequency: ${freqNames[pwFreq]}"
-        }, lp(10))
+        left.addView(tiles[6], LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88)).apply { topMargin = dp(10) })
         if (first == null) first = classic
 
         // players card
@@ -547,25 +542,30 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         quick.addView(button("All on", 0xFF4A4790.toInt(), 14f) { mask = all; refresh() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
         quick.addView(button("All off", 0xFF4A4790.toInt(), 14f) { mask = 0; refresh() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         body.addView(quick, lp(12))
-        val freqNames = arrayOf("Very rare", "Rare", "Normal", "Often", "Very often")
+        val freqNames = arrayOf("Very rare", "Rare", "Normal", "Often", "Very often", "Loads", "Crazy", "Chaos")
         body.addView(button("Frequency: ${freqNames[pwFreq]}", 0xFF4A4790.toInt(), 14f) { v ->
-            pwFreq = (pwFreq + 1) % 5
+            pwFreq = (pwFreq + 1) % 8
             prefs.edit().putInt("pwFreq", pwFreq).apply()
             v.text = "Frequency: ${freqNames[pwFreq]}"
         }, lp(8))
         val go = button(if (mode != null) "Start game" else "Done", 0xFF2E7D32.toInt(), 17f) {
             if (mode == null) dialog?.dismiss()
-            else if (mask == 0) Toast.makeText(this, "Switch on at least one power-up", Toast.LENGTH_SHORT).show()
+            else if (powerOn && mask == 0) Toast.makeText(this, "Switch on at least one power-up", Toast.LENGTH_SHORT).show()
             else {
                 started = true; dialog?.dismiss()
-                startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, true, mode, pwMask, teamsFor()))
+                startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, powerOn, mode, pwMask, teamsFor()))
             }
         }
         body.addView(go, lp(12))
+        if (mode != null) {   // the whole power-up section folds away when power-ups are off for this game
+            fun fold() { for (k in 0 until body.childCount) { val ch = body.getChildAt(k); if (ch !== go && k > 0) ch.visibility = if (powerOn) View.VISIBLE else View.GONE } }
+            body.addView(switchRow("Power-ups in this game", powerOn) { on -> powerOn = on; prefs.edit().putBoolean("powerOn", on).apply(); fold() }, 0)
+            fold()
+        }
         refresh()
         val scroll = ScrollView(this); scroll.addView(body)
         dialog = AlertDialog.Builder(this, dialogTheme)
-            .setTitle(if (mode != null) "Power-ups for this game" else "Power-ups")
+            .setTitle(if (mode != null) Mode.NAME[mode] else "Power-ups")
             .setView(scroll)
             .setOnDismissListener { if (!started) showMenu() }
             .show()
@@ -782,12 +782,11 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
         return if (teamCount >= 2 && players >= teamCount * 2) teamCount else 0
     }
 
-    private fun newGame(power: Boolean, mode: Int = Mode.CLASSIC) {
+    private fun newGame(mode: Int) {
         if (types.take(seats).count { it != PType.OFF } < 2) {
             Toast.makeText(this, "Pick at least 2 players", Toast.LENGTH_SHORT).show(); return
         }
-        if (power) { showPowerSetup(mode); return }
-        startGame(Game(types.copyOfRange(0, seats), safeStars && mode != Mode.DEATH, threeSixes, false, mode, pwMask, teamsFor()))
+        showPowerSetup(mode)   // power-ups on or off, which ones and how often, then Start
     }
 
     private fun startGame(g: Game) {
@@ -838,7 +837,7 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
     /** End-of-game recap: the winner up top, then a tidy table of places with cuts, losses and (in 5 Minutes) score. */
     override fun onGameOver(g: Game) {
         if (isFinishing) return
-        val timed = g.mode == Mode.TIMED
+        val timed = Mode.timed(g.mode)
         val win = g.ranking.first()
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(16)); gravity = Gravity.CENTER_HORIZONTAL }
         val trophy = android.widget.ImageView(this); trophy.setImageBitmap(Art.powerSprite(Art.TROPHY, 192))
@@ -992,11 +991,14 @@ class MainActivity : Activity(), GameHost, SensorEventListener {
             "TV remote" to "OK to roll, ◀ ▶ to choose a token, OK to move, Back to pause."
         ))
         pairs("GAME MODES", listOf(
+            "Any mode" to "After picking a mode you choose whether power-ups are in the game, which ones, and how often they appear.",
             "Classic" to "Traditional Ludo.",
-            "Power" to "Power-up tiles appear on the board. Land on one to set it off.",
             "Quick" to "The first player to get 2 tokens home wins.",
             "5 Minutes" to "The highest score when the clock runs out wins: squares moved plus 15 for each cut.",
-            "Death Match" to "No safe squares, and a cut token is gone for good."
+            "2 Min Each" to "Like 5 Minutes, but the clock is 2 minutes for every player in the game.",
+            "Death Match" to "No safe squares, and a cut token is gone for good.",
+            "Rush" to "Any roll brings a token out of the yard, not only a 6.",
+            "Sprint" to "The first player to get 1 token home wins."
         ))
         pairs("BOARDS", listOf(
             "4 seats" to "The classic square board.",

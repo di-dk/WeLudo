@@ -141,7 +141,12 @@ object Mode {
     const val QUICK = 1    // first to bring 2 tokens home
     const val TIMED = 2    // 5 minutes, highest score wins
     const val DEATH = 3    // no safe squares, cut tokens are eliminated
-    val NAME = arrayOf("Classic", "Quick", "5 Minutes", "Death Match")
+    const val BLITZ = 4    // a clock of 2 minutes per player, highest score wins
+    const val RUSH = 5     // any roll brings a token out of the yard
+    const val SPRINT = 6   // first to bring 1 token home
+    val NAME = arrayOf("Classic", "Quick", "5 Minutes", "Death Match", "2 Min Each", "Rush", "Sprint")
+    /** Modes played against the clock, decided on score. */
+    fun timed(m: Int) = m == TIMED || m == BLITZ
 }
 
 class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Boolean, val powerMode: Boolean = false, val mode: Int = Mode.CLASSIC,
@@ -158,7 +163,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     val finish = L + 4
     fun tix(p: Int, rel: Int) = (13 * p + rel) % L
 
-    var timeLeft = 300_000L
+    var timeLeft = if (mode == Mode.BLITZ) 120_000L * types.count { it != PType.OFF } else 300_000L
     private val powerRng = SecureRandom()   // fair dice for the Push power
 
     fun fresh() = Game(types.copyOf(), safeStars, threeSixes, powerMode, mode, pwMask, teams)
@@ -184,7 +189,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     }
 
     fun label(): String = when {
-        mode == Mode.CLASSIC -> if (powerMode) "Power mode" else "Classic"
+        mode == Mode.CLASSIC -> if (powerMode) "Classic + Power" else "Classic"
         else -> Mode.NAME[mode] + if (powerMode) " + Power" else ""
     } + if (teamPlay) " · $teams teams" else ""
 
@@ -202,14 +207,14 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 ranking.clear()
                 ranking += act.sortedByDescending { homeCount(it) * 1000 + aliveCount(it) * 100 + kills[it] * 10 - deaths[it] }
             }
-            Mode.TIMED -> ranking += act.filter { it !in ranking }.sortedByDescending { score(it) }
+            Mode.TIMED, Mode.BLITZ -> ranking += act.filter { it !in ranking }.sortedByDescending { score(it) }
             else -> ranking += act.filter { it !in ranking }.sortedByDescending { progress(it) }
         }
         if (teamPlay) {   // group the list by team, best team first, keeping each team's own order
             val idx = HashMap<Int, Int>(); ranking.forEachIndexed { i, p -> idx[p] = i }
             fun key(tm: Int): Double {
                 val mem = act.filter { teamOf[it] == tm }
-                if (mode == Mode.TIMED) return -mem.sumOf { score(it) }.toDouble()
+                if (Mode.timed(mode)) return -mem.sumOf { score(it) }.toDouble()
                 val won = mode != Mode.DEATH && mem.all { done(it) }
                 return (if (won) -1e6 else 0.0) + mem.sumOf { idx[it] ?: 99 }.toDouble() / mem.size
             }
@@ -238,6 +243,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     fun active(p: Int) = types[p] != PType.OFF
     fun done(p: Int) = when (mode) {
         Mode.QUICK -> homeCount(p) >= 2
+        Mode.SPRINT -> homeCount(p) >= 1
         Mode.DEATH -> pos[p].all { it == finish || it == Board.DEAD }
         else -> pos[p].all { it == finish }
     }
@@ -253,7 +259,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
     fun legalMoves(p: Int, d: Int): List<Int> = (0..3).filter { t ->
         val r = pos[p][t]
         when {
-            r == -1 -> d == 6
+            r == -1 -> d == 6 || mode == Mode.RUSH
             r == Board.DEAD -> false
             r == finish -> false
             frozen[p][t] > 0 -> false
@@ -650,7 +656,7 @@ class Game(val types: Array<PType>, val safeStars: Boolean, val threeSixes: Bool
                 val types = f[0].split(",").map { PType.valueOf(it) }.toTypedArray()
                 if (types.size !in 4..10) return null
                 val power = f.size > 7 && f[7] == "1"
-                val g = Game(types, f[1] == "1", f[2] == "1", power, if (f.size > 15) f[14].toInt().coerceIn(0, 3) else Mode.CLASSIC,
+                val g = Game(types, f[1] == "1", f[2] == "1", power, if (f.size > 15) f[14].toInt().coerceIn(0, 6) else Mode.CLASSIC,
                     if (f.size > 17) f[17].toInt() else -1, if (f.size > 18) f[18].toInt().coerceIn(0, 5) else 0)
                 if (f.size > 15) g.timeLeft = f[15].toLong()
                 if (f.size > 16) f[16].split(",").filter { it.isNotEmpty() }.forEach { val q = it.split(":"); g.fires[q[0].toInt()] = intArrayOf(q[1].toInt(), q[2].toInt()) }

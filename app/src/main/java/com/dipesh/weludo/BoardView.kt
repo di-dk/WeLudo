@@ -760,7 +760,7 @@ class BoardView(
             message("Let's play!", Color.WHITE)
         }
         if (game.powerMode && game.tiles.isEmpty() && game.pos.all { r -> r.all { it == -1 } }) {
-            repeat(max(1, intArrayOf(1, 2, 4, 6, 8)[pwFreq.coerceIn(0, 4)] * np / 4)) { game.spawnTile(rng) }
+            repeat(max(1, intArrayOf(1, 2, 4, 6, 8, 12, 17, 24)[pwFreq.coerceIn(0, 7)] * np / 4)) { game.spawnTile(rng) }
         }
         startTurn(false)
     }
@@ -777,7 +777,8 @@ class BoardView(
                 shards(tp, 24); burstLines(tp, 0xFFB3E5FC.toInt(), cs * 1.6f); sound.play("shatter", 1f, 0.7f)
             }
             if (turnToast) { toastStart = now(); toastP = p }
-            if (game.powerMode && game.tiles.size < max(1, intArrayOf(2, 3, 5, 7, 10)[pwFreq.coerceIn(0, 4)] * np / 4) && rng.nextInt(100) < intArrayOf(25, 40, 60, 80, 100)[pwFreq.coerceIn(0, 4)]) {
+            val fq = pwFreq.coerceIn(0, 7)   // the top levels also drop several tiles a turn
+            if (game.powerMode) repeat(intArrayOf(1, 1, 1, 1, 1, 2, 3, 4)[fq]) { if (game.tiles.size < max(1, intArrayOf(2, 3, 5, 7, 10, 14, 20, 28)[fq] * np / 4) && rng.nextInt(100) < intArrayOf(25, 40, 60, 80, 100, 100, 100, 100)[fq]) {
                 val before = game.tiles.keys.toSet()
                 if (game.spawnTile(rng)) {
                     game.tiles.keys.firstOrNull { it !in before }?.let { ti ->
@@ -786,7 +787,7 @@ class BoardView(
                         sparkle(pt, Color.WHITE, 10)
                     }
                 }
-            }
+            } }
         }
         phase = Phase.ROLL
         picking = false
@@ -2036,7 +2037,7 @@ class BoardView(
         val dt = if (lastFrame == 0L) 0f else min(0.05f, (n - lastFrame) / 1000f)
         val realMs = if (lastFrame == 0L) 0L else min(250L, n - lastFrame)
         lastFrame = n
-        if (game.mode == Mode.TIMED && !paused && phase != Phase.OVER && introStart == 0L && !timeUp) {
+        if (Mode.timed(game.mode) && !paused && phase != Phase.OVER && introStart == 0L && !timeUp) {
             val before = game.timeLeft
             game.timeLeft = max(0L, before - realMs)
             if (game.timeLeft <= 10000L && (before + 999) / 1000 != (game.timeLeft + 999) / 1000) sound.play("tick")
@@ -2175,9 +2176,10 @@ class BoardView(
         val rank = game.ranking.indexOf(p)
         return when {
             rank >= 0 -> "🏆 ${ordinal(rank + 1)}"
-            game.mode == Mode.TIMED -> "★ ${game.score(p)}"
+            Mode.timed(game.mode) -> "★ ${game.score(p)}"
             game.mode == Mode.DEATH -> "♥ ${game.aliveCount(p)}  ⌂ ${game.homeCount(p)}"
             game.mode == Mode.QUICK -> "⌂ ${game.homeCount(p)}/2"
+                game.mode == Mode.SPRINT -> "⌂ ${game.homeCount(p)}/1"
             else -> "${game.progress(p)}%"
         }
     }
@@ -2231,9 +2233,10 @@ class BoardView(
             val rank = game.ranking.indexOf(p)
             val pct = when {
                 rank >= 0 -> "🏆 ${ordinal(rank + 1)}"
-                game.mode == Mode.TIMED -> "★ ${game.score(p)}"
+                Mode.timed(game.mode) -> "★ ${game.score(p)}"
                 game.mode == Mode.DEATH -> "♥ ${game.aliveCount(p)}  ⌂ ${game.homeCount(p)}"
                 game.mode == Mode.QUICK -> "⌂ ${game.homeCount(p)}/2"
+                game.mode == Mode.SPRINT -> "⌂ ${game.homeCount(p)}/1"
                 else -> "${game.progress(p)}%"
             }
             for (t in 0..3) if (game.pos[p][t] == Board.DEAD) {
@@ -2995,7 +2998,7 @@ class BoardView(
     }
 
     private fun drawTimer(c: Canvas, n: Long) {
-        if (game.mode != Mode.TIMED) return
+        if (!Mode.timed(game.mode)) return
         val secs = ((game.timeLeft + 999) / 1000).toInt()
         val low = secs <= 10 && phase != Phase.OVER
         val k = if (low) 1f + 0.1f * abs(sin(n / 160.0)).toFloat() else 1f
